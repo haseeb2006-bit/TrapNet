@@ -1,0 +1,68 @@
+
+from pathlib import Path
+
+from detection.replay import replay_file
+
+FIXTURE = (
+    Path(__file__).parent.parent
+    / "fixtures"
+    / "synthetic_cowrie.jsonl"
+)
+
+
+def test_replay_counts():
+    stats = replay_file(FIXTURE)
+
+    assert len(stats.events) == 6
+    assert stats.status_counts["ok"] == 6
+    assert stats.status_counts["malformed"] == 1
+    assert stats.status_counts["incomplete"] == 1
+    assert stats.duplicates == 0
+
+
+def test_replay_event_types_in_order():
+    types = [
+        event.event_type
+        for event in replay_file(FIXTURE).events
+    ]
+
+    assert types == [
+        "cowrie.session.connect",
+        "cowrie.login.failed",
+        "cowrie.login.failed",
+        "cowrie.login.success",
+        "cowrie.command.input",
+        "cowrie.session.closed",
+    ]
+
+
+def test_replay_is_idempotent():
+    seen: set[str] = set()
+
+    first = replay_file(FIXTURE, seen)
+    second = replay_file(FIXTURE, seen)
+
+    assert len(first.events) == 6
+    assert len(second.events) == 0
+    assert second.duplicates == 6
+
+
+def test_replay_reports_error_line_numbers():
+    stats = replay_file(FIXTURE)
+
+    assert [number for number, _ in stats.errors] == [4, 8]
+
+
+def test_fixture_has_no_plaintext_password_field():
+    assert '"password"' not in FIXTURE.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_replay_handles_bad_utf8(tmp_path):
+    path = tmp_path / "bad.jsonl"
+    path.write_bytes(b'\xff\xfe broken\n')
+
+    stats = replay_file(path)
+
+    assert stats.status_counts["malformed"] == 1

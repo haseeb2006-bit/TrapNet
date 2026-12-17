@@ -23,24 +23,28 @@ Compose reads its separate `.env` file or the shell for `TRAPNET_SENSOR_ID`.
 
 ## Cowrie
 
-Verify `wsl --version` and `wsl --list --verbose`. If WSL is missing, use
+On a Windows host using the WSL 2 backend, verify `wsl --version` and
+`wsl --list --verbose`. If WSL is missing, use
 `wsl --install -d Ubuntu` from elevated PowerShell and restart Windows.
 Use `wsl --update` if the installed release is below Docker's WSL 2.1.5
 minimum. Check the host against Docker Desktop's supported Windows versions
-and hardware requirements. Start Docker Desktop in Linux container mode
-with the WSL 2 backend, then confirm `docker version` shows a Server section.
+and hardware requirements. On an existing Docker VMM setup, use that backend.
+Confirm that `docker version` shows a Server section and `docker info`
+reports an operating system type of `linux`.
 [Microsoft WSL setup](https://learn.microsoft.com/en-us/windows/wsl/install)
 · [Docker Desktop Windows requirements](https://docs.docker.com/desktop/setup/install/windows-install/)
 
 ```powershell
 docker compose version
 docker compose config --quiet
-docker compose pull cowrie
 docker compose up -d
 docker compose ps
 ```
 
-Cowrie 3.1.12 is pinned to its Docker Hub index digest. Its service is
+Compose builds a local image from Cowrie 3.1.12, pinned to its Docker Hub
+index digest, and copies `honeypot/cowrie.cfg` into that image. This avoids
+the Windows bind mount at startup. After changing the Cowrie configuration,
+run `docker compose up -d` again to rebuild and apply it. The service is
 non-root, has a read-only root filesystem, drops all Linux capabilities and
 has only container loopback via Docker's `none` network. The SSH listener
 binds to that loopback on port 2222. Host port mappings and Telnet are

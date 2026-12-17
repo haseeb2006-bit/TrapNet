@@ -2,7 +2,14 @@
 import json
 from datetime import UTC, datetime
 
-from detection.parser import ParseStatus, _sanitize_value, parse_line, parse_lines
+import pytest
+
+from detection.parser import (
+    ParseStatus,
+    _sanitize_value,
+    parse_line,
+    parse_lines,
+)
 
 BASE = {
     "eventid": "cowrie.login.failed",
@@ -81,10 +88,43 @@ def test_timestamp_is_converted_to_utc():
     )
 
 
+def test_timestamp_overflow_is_rejected():
+    result = parse_line(
+        line(timestamp="9999-12-31T23:59:59-23:59")
+    )
+
+    assert result.status == ParseStatus.INVALID
+
+
 def test_invalid_ip_is_rejected():
     result = parse_line(line(src_ip="not-an-ip"))
 
     assert result.status == ParseStatus.INVALID
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("session", ["invalid"]),
+        ("protocol", 123),
+        ("sensor", True),
+        ("src_ip", 123),
+    ],
+)
+def test_optional_fields_reject_invalid_types(field, invalid_value):
+    result = parse_line(line(**{field: invalid_value}))
+
+    assert result.status == ParseStatus.INVALID
+    assert result.event is None
+
+
+def test_event_specific_fields_reject_invalid_types():
+    result = parse_line(
+        line(username=123)
+    )
+
+    assert result.status == ParseStatus.INVALID
+    assert result.event is None
 
 
 def test_unknown_fields_are_not_preserved():
@@ -186,6 +226,40 @@ def test_unterminated_last_line_is_incomplete():
     )
 
     assert result.status == ParseStatus.INCOMPLETE
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["NaN", "Infinity", "-Infinity", "1e999"],
+)
+def test_non_finite_json_numbers_are_rejected(value):
+    raw = (
+        '{"eventid":"cowrie.login.failed",'
+        '"timestamp":"2026-01-01T10:00:02Z",'
+        f'"unexpected_field":{value}'
+        "}\n"
+    )
+
+    result = parse_line(raw)
+
+    assert result.status == ParseStatus.MALFORMED
+    assert result.event is None
+
+
+def test_invalid_record_does_not_stop_following_records():
+    results = list(
+        parse_lines(
+            [
+                line(session=123),
+                line(username="root"),
+            ]
+        )
+    )
+
+    assert len(results) == 2
+    assert results[0].status == ParseStatus.INVALID
+    assert results[1].status == ParseStatus.OK
+    assert results[1].event is not None
 
 
 def test_nested_credentials_are_removed():

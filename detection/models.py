@@ -16,7 +16,10 @@ class NormalizedEvent(BaseModel):
     Optional fields remain None rather than being invented.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(
+        frozen=True,
+        strict=True,
+    )
 
     event_id: str
     timestamp: datetime
@@ -31,6 +34,7 @@ class NormalizedEvent(BaseModel):
     @classmethod
     def must_be_utc(cls, value: datetime) -> datetime:
         """Require a timezone-aware UTC timestamp."""
+
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("timestamp must be timezone-aware")
 

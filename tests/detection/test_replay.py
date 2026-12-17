@@ -87,3 +87,24 @@ def test_replay_keeps_identical_records_at_different_positions(tmp_path):
     assert len(stats.events) == 2
     assert stats.duplicates == 0
     assert stats.events[0].event_id != stats.events[1].event_id
+
+def test_replay_continues_after_invalid_record(tmp_path):
+    path = tmp_path / "invalid_then_valid.jsonl"
+
+    path.write_text(
+        '{"eventid":"cowrie.login.failed",'
+        '"timestamp":"2026-01-01T10:00:00+00:00",'
+        '"session":[]}\n'
+        '{"eventid":"cowrie.login.failed",'
+        '"timestamp":"2026-01-01T10:01:00+00:00",'
+        '"username":"root"}\n',
+        encoding="utf-8",
+    )
+
+    stats = replay_file(path)
+
+    assert stats.status_counts["invalid"] == 1
+    assert stats.status_counts["ok"] == 1
+    assert len(stats.events) == 1
+    assert stats.events[0].event_data["username"] == "root"
+    assert [number for number, _ in stats.errors] == [1]

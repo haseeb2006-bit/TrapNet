@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import math
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,16 +23,6 @@ from pydantic import ValidationError
 
 from detection.models import NormalizedEvent
 
-_PROMOTED = {
-    "eventid",
-    "timestamp",
-    "session",
-    "src_ip",
-    "protocol",
-    "sensor",
-}
-
-# Credential-related fields are never retained.
 _SECRET_KEYS = {
     "password",
     "passwd",
@@ -47,7 +38,6 @@ _SECRET_KEYS = {
     "credentials",
 }
 
-# Only explicitly approved fields are retained for each event type.
 _EVENT_ALLOWED_FIELDS = {
     "cowrie.session.connect": {
         "dst_ip",
@@ -71,8 +61,29 @@ _EVENT_ALLOWED_FIELDS = {
     },
 }
 
-# Stable defaults for local fixtures and basic testing.
-# Production ingestion should supply persistent identifiers.
+_EVENT_FIELD_TYPES = {
+    "cowrie.session.connect": {
+        "dst_ip": str,
+        "dst_port": int,
+        "src_port": int,
+        "realm": str,
+    },
+    "cowrie.login.failed": {
+        "username": str,
+        "realm": str,
+    },
+    "cowrie.login.success": {
+        "username": str,
+        "realm": str,
+    },
+    "cowrie.command.input": {
+        "input": str,
+    },
+    "cowrie.session.closed": {
+        "duration": (int, float),
+    },
+}
+
 _DEFAULT_STREAM_ID = "cowrie-default-stream"
 _DEFAULT_FILE_GENERATION_ID = "default-generation"
 
@@ -93,6 +104,25 @@ class ParseResult:
     error: str | None = None
 
 
+class _NonFiniteJSON(ValueError):
+    """Raised when JSON contains a non-finite numeric value."""
+
+
+def _reject_constant(value: str) -> None:
+    """Reject JSON NaN and Infinity constants."""
+    raise _NonFiniteJSON("non-finite JSON number")
+
+
+def _parse_json_float(value: str) -> float:
+    """Parse a JSON float while rejecting numeric overflow."""
+    parsed = float(value)
+
+    if not math.isfinite(parsed):
+        raise _NonFiniteJSON("non-finite JSON number")
+
+    return parsed
+
+
 def _sha256(text: str) -> str:
     """Generate a deterministic SHA-256 event identifier."""
     return hashlib.sha256(
@@ -106,17 +136,30 @@ def _parse_timestamp(value: Any) -> datetime:
     if not isinstance(value, str):
         raise TypeError("timestamp must be a string")
 
-    parsed = datetime.fromisoformat(value)
+    try:
+        parsed = datetime.fromisoformat(value)
 
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValueError("timestamp must be timezone-aware")
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("timestamp must be timezone-aware")
 
-    return parsed.astimezone(UTC)
+        return parsed.astimezone(UTC)
+
+    except (ValueError, OverflowError):
+        raise ValueError("invalid timestamp") from None
 
 
-def _optional_str(value: Any) -> str | None:
-    """Convert an optional value to a string."""
-    return None if value is None else str(value)
+def _validate_optional_string(
+    record: dict[str, Any],
+    field: str,
+) -> str | None:
+    """Validate an optional string without coercing its value."""
+
+    value = record.get(field)
+
+    if value is not None and not isinstance(value, str):
+        raise TypeError(f"{field} must be a string or null")
+
+    return value
 
 
 def _sanitize_value(value: Any) -> Any:
@@ -144,6 +187,34 @@ def _sanitize_value(value: Any) -> Any:
     return value
 
 
+def _validate_event_fields(
+    event_type: str,
+    record: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate and sanitise approved event-specific fields."""
+
+    allowed_fields = _EVENT_ALLOWED_FIELDS.get(event_type, set())
+    expected_types = _EVENT_FIELD_TYPES.get(event_type, {})
+    event_data = {}
+
+    for key in allowed_fields:
+        if key not in record:
+            continue
+
+        value = record[key]
+        expected_type = expected_types[key]
+
+        if isinstance(value, bool) or not isinstance(value, expected_type):
+            raise TypeError(f"{key} has an invalid type")
+
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"{key} must be finite")
+
+        event_data[key] = _sanitize_value(value)
+
+    return event_data
+
+
 def normalize(
     record: dict[str, Any],
     raw_line: str,
@@ -162,24 +233,35 @@ def normalize(
     if "timestamp" not in record:
         raise ValueError("missing timestamp")
 
+    if not isinstance(stream_id, str) or not stream_id:
+        raise ValueError("invalid stream identifier")
+
+    if not isinstance(file_generation_id, str) or not file_generation_id:
+        raise ValueError("invalid file generation identifier")
+
+    if (
+        not isinstance(record_position, int)
+        or isinstance(record_position, bool)
+        or record_position < 0
+    ):
+        raise ValueError("invalid record position")
+
+    session_id = _validate_optional_string(record, "session")
+    protocol = _validate_optional_string(record, "protocol")
+    sensor_id = _validate_optional_string(record, "sensor")
+
     source_ip = record.get("src_ip")
 
     if source_ip is not None:
         if not isinstance(source_ip, str):
-            raise ValueError("invalid source IP")
+            raise TypeError("invalid source IP")
 
         try:
             source_ip = str(ipaddress.ip_address(source_ip))
         except ValueError:
             raise ValueError("invalid source IP") from None
 
-    allowed_fields = _EVENT_ALLOWED_FIELDS.get(event_type, set())
-
-    event_data = {
-        key: _sanitize_value(value)
-        for key, value in record.items()
-        if key in allowed_fields
-    }
+    event_data = _validate_event_fields(event_type, record)
 
     try:
         return NormalizedEvent(
@@ -188,15 +270,15 @@ def normalize(
             ),
             timestamp=_parse_timestamp(record["timestamp"]),
             event_type=event_type,
-            session_id=_optional_str(record.get("session")),
+            session_id=session_id,
             source_ip=source_ip,
-            protocol=_optional_str(record.get("protocol")),
-            sensor_id=_optional_str(record.get("sensor")),
+            protocol=protocol,
+            sensor_id=sensor_id,
             event_data=event_data,
         )
 
     except ValidationError as exc:
-        raise ValueError(str(exc)) from exc
+        raise ValueError("invalid normalized event") from exc
 
 
 def parse_line(
@@ -210,15 +292,23 @@ def parse_line(
     """Parse one JSONL line without exposing parsing exceptions."""
 
     if not line.strip():
-        return ParseResult(
-            line_number,
-            ParseStatus.BLANK,
-        )
+        return ParseResult(line_number, ParseStatus.BLANK)
 
     try:
-        record = json.loads(line)
+        record = json.loads(
+            line,
+            parse_constant=_reject_constant,
+            parse_float=_parse_json_float,
+        )
 
-    except (json.JSONDecodeError, RecursionError):
+    except _NonFiniteJSON:
+        return ParseResult(
+            line_number,
+            ParseStatus.MALFORMED,
+            error="non-finite JSON number",
+        )
+
+    except (json.JSONDecodeError, RecursionError, ValueError):
         status = (
             ParseStatus.INCOMPLETE
             if is_last_unterminated
@@ -247,11 +337,11 @@ def parse_line(
             record_position=line_number,
         )
 
-    except (TypeError, ValueError, ValidationError) as exc:
+    except (TypeError, ValueError, ValidationError, OverflowError):
         return ParseResult(
             line_number,
             ParseStatus.INVALID,
-            error=str(exc),
+            error="invalid event",
         )
 
     return ParseResult(

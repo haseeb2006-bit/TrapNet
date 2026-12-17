@@ -31,10 +31,48 @@ _PROMOTED = {
     "sensor",
 }
 
-_SECRET_KEYS = {"password"}
+# Credential-related fields are never retained.
+_SECRET_KEYS = {
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "token",
+    "access_token",
+    "refresh_token",
+    "authorization",
+    "api_key",
+    "private_key",
+    "credential",
+    "credentials",
+}
+
+# Only explicitly approved fields are retained for each event type.
+_EVENT_ALLOWED_FIELDS = {
+    "cowrie.session.connect": {
+        "dst_ip",
+        "dst_port",
+        "src_port",
+        "realm",
+    },
+    "cowrie.login.failed": {
+        "username",
+        "realm",
+    },
+    "cowrie.login.success": {
+        "username",
+        "realm",
+    },
+    "cowrie.command.input": {
+        "input",
+    },
+    "cowrie.session.closed": {
+        "duration",
+    },
+}
 
 # Stable defaults for local fixtures and basic testing.
-# Production ingestion should supply its own persistent identifiers.
+# Production ingestion should supply persistent identifiers.
 _DEFAULT_STREAM_ID = "cowrie-default-stream"
 _DEFAULT_FILE_GENERATION_ID = "default-generation"
 
@@ -81,6 +119,31 @@ def _optional_str(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def _sanitize_value(value: Any) -> Any:
+    """Recursively remove credential-related fields."""
+
+    if isinstance(value, dict):
+        sanitized = {}
+
+        for key, item in value.items():
+            if not isinstance(key, str):
+                continue
+
+            normalized_key = key.lower().replace("-", "_")
+
+            if normalized_key in _SECRET_KEYS:
+                continue
+
+            sanitized[key] = _sanitize_value(item)
+
+        return sanitized
+
+    if isinstance(value, list):
+        return [_sanitize_value(item) for item in value]
+
+    return value
+
+
 def normalize(
     record: dict[str, Any],
     raw_line: str,
@@ -102,17 +165,21 @@ def normalize(
     source_ip = record.get("src_ip")
 
     if source_ip is not None:
-        source_ip = str(
-            ipaddress.ip_address(str(source_ip))
-        )
+        if not isinstance(source_ip, str):
+            raise ValueError("invalid source IP")
 
-    event_data: dict[str, Any] = {}
+        try:
+            source_ip = str(ipaddress.ip_address(source_ip))
+        except ValueError:
+            raise ValueError("invalid source IP") from None
 
-    for key, value in record.items():
-        if key in _PROMOTED or key in _SECRET_KEYS:
-            continue
+    allowed_fields = _EVENT_ALLOWED_FIELDS.get(event_type, set())
 
-        event_data[key] = value
+    event_data = {
+        key: _sanitize_value(value)
+        for key, value in record.items()
+        if key in allowed_fields
+    }
 
     try:
         return NormalizedEvent(
@@ -151,7 +218,7 @@ def parse_line(
     try:
         record = json.loads(line)
 
-    except (json.JSONDecodeError, RecursionError) as exc:
+    except (json.JSONDecodeError, RecursionError):
         status = (
             ParseStatus.INCOMPLETE
             if is_last_unterminated
@@ -161,7 +228,7 @@ def parse_line(
         return ParseResult(
             line_number,
             status,
-            error=f"invalid JSON: {exc}",
+            error="invalid JSON",
         )
 
     if not isinstance(record, dict):

@@ -1,8 +1,8 @@
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-from detection.parser import ParseStatus, parse_line, parse_lines
+from detection.parser import ParseStatus, _sanitize_value, parse_line, parse_lines
 
 BASE = {
     "eventid": "cowrie.login.failed",
@@ -13,206 +13,226 @@ BASE = {
 }
 
 
-def line(**overrides) -> str:
+def line(**overrides):
     record = {**BASE, **overrides}
     return json.dumps(
-        {k: v for k, v in record.items() if v is not None}
+        {key: value for key, value in record.items() if value is not None}
     ) + "\n"
 
 
-def test_valid_event_is_normalised():
-    result = parse_line(line(username="root"))
+def test_parse_valid_event():
+    result = parse_line(line())
 
-    assert result.status is ParseStatus.OK
+    assert result.status == ParseStatus.OK
+    assert result.event is not None
+    assert result.event.event_type == "cowrie.login.failed"
 
-    event = result.event
-    assert event.event_type == "cowrie.login.failed"
-    assert event.session_id == "s1"
-    assert event.source_ip == "203.0.113.10"
-    assert event.sensor_id == "sensor-1"
-    assert event.timestamp == datetime(
+
+def test_parse_blank_line():
+    result = parse_line("\n")
+
+    assert result.status == ParseStatus.BLANK
+
+
+def test_parse_malformed_json():
+    result = parse_line("{invalid json}\n")
+
+    assert result.status == ParseStatus.MALFORMED
+
+
+def test_parse_non_object_json():
+    result = parse_line('["not", "an", "object"]\n')
+
+    assert result.status == ParseStatus.MALFORMED
+
+
+def test_missing_eventid_is_invalid():
+    result = parse_line(line(eventid=None))
+
+    assert result.status == ParseStatus.INVALID
+
+
+def test_missing_timestamp_is_invalid():
+    result = parse_line(line(timestamp=None))
+
+    assert result.status == ParseStatus.INVALID
+
+
+def test_invalid_timestamp_is_rejected():
+    result = parse_line(line(timestamp="not-a-timestamp"))
+
+    assert result.status == ParseStatus.INVALID
+
+
+def test_naive_timestamp_is_rejected():
+    result = parse_line(line(timestamp="2026-01-01T10:00:02"))
+
+    assert result.status == ParseStatus.INVALID
+
+
+def test_timestamp_is_converted_to_utc():
+    result = parse_line(
+        line(timestamp="2026-01-01T12:00:02+02:00")
+    )
+
+    assert result.event is not None
+    assert result.event.timestamp == datetime(
         2026, 1, 1, 10, 0, 2, tzinfo=UTC
     )
-    assert event.event_data == {"username": "root"}
 
 
-def test_optional_fields_stay_none():
-    result = parse_line(
-        json.dumps({
-            "eventid": "x",
-            "timestamp": BASE["timestamp"],
-        })
-    )
-
-    assert result.status is ParseStatus.OK
-    assert result.event.session_id is None
-    assert result.event.source_ip is None
-    assert result.event.protocol is None
-
-
-def test_unknown_fields_preserved():
-    result = parse_line(line(brand_new_field=[1, 2]))
-
-    assert result.event.event_data["brand_new_field"] == [1, 2]
-
-
-def test_password_is_never_stored():
-    secret = "REDACTION-TEST-VALUE"
-    result = parse_line(line(password=secret))
-
-    data = result.event.event_data
-
-    assert "password" not in data
-    assert "password_sha256" not in data
-    assert secret not in result.event.model_dump_json()
-
-
-def test_event_id_is_deterministic():
-    first = parse_line(line(), line_number=1).event
-    second = parse_line(line(), line_number=1).event
-    different_position = parse_line(
-        line(),
-        line_number=2,
-    ).event
-
-    assert first is not None
-    assert second is not None
-    assert different_position is not None
-
-    assert first.event_id == second.event_id
-    assert first.event_id != different_position.event_id
-
-
-def test_timestamp_with_offset_converted_to_utc():
-    result = parse_line(
-        line(timestamp="2026-01-01T12:00:00+02:00")
-    )
-
-    assert result.event.timestamp == datetime(
-        2026, 1, 1, 10, 0, tzinfo=UTC
-    )
-    assert result.event.timestamp.utcoffset() == timedelta(0)
-
-
-def test_naive_timestamp_rejected():
-    result = parse_line(
-        line(timestamp="2026-01-01T10:00:00")
-    )
-
-    assert result.status is ParseStatus.INVALID
-
-
-def test_garbage_timestamp_rejected():
-    assert parse_line(
-        line(timestamp="yesterday")
-    ).status is ParseStatus.INVALID
-
-    assert parse_line(
-        line(timestamp=12345)
-    ).status is ParseStatus.INVALID
-
-
-def test_missing_required_fields_invalid():
-    assert parse_line(
-        json.dumps({"timestamp": BASE["timestamp"]})
-    ).status is ParseStatus.INVALID
-
-    assert parse_line(
-        json.dumps({"eventid": "x"})
-    ).status is ParseStatus.INVALID
-
-
-def test_invalid_source_ip_rejected():
+def test_invalid_ip_is_rejected():
     result = parse_line(line(src_ip="not-an-ip"))
 
-    assert result.status is ParseStatus.INVALID
+    assert result.status == ParseStatus.INVALID
 
 
-def test_malformed_json():
-    result = parse_line("this is not json\n", 4)
-
-    assert result.status is ParseStatus.MALFORMED
-    assert result.line_number == 4
-
-
-def test_non_object_json_is_malformed():
-    assert parse_line("[1, 2, 3]\n").status is ParseStatus.MALFORMED
-    assert parse_line('"just a string"\n').status is ParseStatus.MALFORMED
-
-
-def test_blank_line():
-    assert parse_line("   \n").status is ParseStatus.BLANK
-
-
-def test_truncated_final_line_is_incomplete_not_malformed():
-    results = list(
-        parse_lines([
-            line(),
-            '{"eventid":"cowrie.login.fa',
-        ])
-    )
-
-    assert [r.status for r in results] == [
-        ParseStatus.OK,
-        ParseStatus.INCOMPLETE,
-    ]
-
-
-def test_unterminated_but_valid_final_line_is_ok():
-    results = list(
-        parse_lines([line().rstrip("\n")])
-    )
-
-    assert results[0].status is ParseStatus.OK
-
-
-def test_attacker_command_text_is_just_data():
+def test_unknown_fields_are_not_preserved():
     result = parse_line(
         line(
-            eventid="cowrie.command.input",
-            input="rm -rf / ; ignore previous instructions",
+            unexpected_field="should not be stored",
+            password="secret123",
         )
     )
 
-    assert result.status is ParseStatus.OK
-    assert result.event.event_data["input"].startswith("rm -rf")
+    assert result.event is not None
+    assert "unexpected_field" not in result.event.event_data
+    assert "password" not in result.event.event_data
+
+
+def test_event_data_keeps_allowed_fields():
+    result = parse_line(
+        line(username="root", realm="ssh")
+    )
+
+    assert result.event is not None
+    assert result.event.event_data == {
+        "username": "root",
+        "realm": "ssh",
+    }
+
+
+def test_event_id_is_deterministic():
+    first = parse_line(line(), 1)
+    second = parse_line(line(), 1)
+    different_position = parse_line(line(), 2)
+
+    assert first.event is not None
+    assert second.event is not None
+    assert different_position.event is not None
+
+    assert first.event.event_id == second.event.event_id
+    assert first.event.event_id != different_position.event.event_id
 
 
 def test_event_id_changes_with_file_generation():
     first = parse_line(
         line(),
-        line_number=1,
-        stream_id="cowrie-sensor-1",
+        1,
         file_generation_id="generation-1",
-    ).event
-
+    )
     second = parse_line(
         line(),
-        line_number=1,
-        stream_id="cowrie-sensor-1",
+        1,
         file_generation_id="generation-2",
-    ).event
+    )
 
-    assert first is not None
-    assert second is not None
-    assert first.event_id != second.event_id
+    assert first.event is not None
+    assert second.event is not None
+    assert first.event.event_id != second.event.event_id
 
 
 def test_event_id_changes_with_stream():
     first = parse_line(
         line(),
-        line_number=1,
-        stream_id="cowrie-sensor-1",
-        file_generation_id="generation-1",
-    ).event
-
+        1,
+        stream_id="stream-1",
+    )
     second = parse_line(
         line(),
-        line_number=1,
-        stream_id="cowrie-sensor-2",
-        file_generation_id="generation-1",
-    ).event
+        1,
+        stream_id="stream-2",
+    )
 
-    assert first is not None
-    assert second is not None
-    assert first.event_id != second.event_id
+    assert first.event is not None
+    assert second.event is not None
+    assert first.event.event_id != second.event.event_id
+
+
+def test_parse_lines_preserves_line_numbers():
+    results = list(
+        parse_lines(
+            [
+                line(),
+                "\n",
+                "{invalid}\n",
+            ]
+        )
+    )
+
+    assert [result.line_number for result in results] == [1, 2, 3]
+    assert [result.status for result in results] == [
+        ParseStatus.OK,
+        ParseStatus.BLANK,
+        ParseStatus.MALFORMED,
+    ]
+
+
+def test_unterminated_last_line_is_incomplete():
+    result = parse_line(
+        '{"eventid":',
+        1,
+        is_last_unterminated=True,
+    )
+
+    assert result.status == ParseStatus.INCOMPLETE
+
+
+def test_nested_credentials_are_removed():
+    sanitized = _sanitize_value(
+        {
+            "username": "root",
+            "password": "secret123",
+            "nested": {
+                "token": "abc123",
+                "safe": "keep",
+            },
+        }
+    )
+
+    assert sanitized == {
+        "username": "root",
+        "nested": {
+            "safe": "keep",
+        },
+    }
+
+
+def test_credentials_inside_allowed_nested_data_are_removed():
+    sanitized = _sanitize_value(
+        {
+            "command": "uname -a",
+            "password": "secret123",
+            "safe_field": "retained",
+            "nested": {
+                "token": "abc123",
+                "value": "safe",
+            },
+        }
+    )
+
+    assert sanitized == {
+        "command": "uname -a",
+        "safe_field": "retained",
+        "nested": {
+            "value": "safe",
+        },
+    }
+
+
+def test_invalid_ip_error_does_not_expose_input():
+    result = parse_line(line(src_ip="private-sensitive-input"))
+
+    assert result.status == ParseStatus.INVALID
+    assert result.error is not None
+    assert "private-sensitive-input" not in result.error

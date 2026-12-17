@@ -1,0 +1,2 @@
+# Shared Day 1–2 parser dependency. SQLite uses the Python standard library.
+pydantic==2.14.4

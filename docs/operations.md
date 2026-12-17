@@ -1,0 +1,101 @@
+# Day 1–2 local setup
+
+Run the commands from the checkout containing `compose.yaml`.
+
+## Python and SQLite
+
+Install 64-bit Python 3.12 for your user account from the
+[Python Windows downloads](https://www.python.org/downloads/windows/).
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m database.db_manager
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+```
+
+The initializer prints the database path. Its default is
+`~/.trapnet/trapnet.sqlite3`. Set `$env:TRAPNET_DB_PATH` to override it for
+the current PowerShell session. Store the database on a local, unsynced
+filesystem with SQLite locking support. Python reads the shell environment.
+Compose reads its separate `.env` file or the shell for `TRAPNET_SENSOR_ID`.
+
+## Cowrie
+
+Verify `wsl --version` and `wsl --list --verbose`. If WSL is missing, use
+`wsl --install -d Ubuntu` from elevated PowerShell and restart Windows.
+Use `wsl --update` if the installed release is below Docker's WSL 2.1.5
+minimum. Check the host against Docker Desktop's supported Windows versions
+and hardware requirements. Start Docker Desktop in Linux container mode
+with the WSL 2 backend, then confirm `docker version` shows a Server section.
+[Microsoft WSL setup](https://learn.microsoft.com/en-us/windows/wsl/install)
+· [Docker Desktop Windows requirements](https://docs.docker.com/desktop/setup/install/windows-install/)
+
+```powershell
+docker compose version
+docker compose config --quiet
+docker compose pull cowrie
+docker compose up -d
+docker compose ps
+```
+
+Cowrie 3.1.12 is pinned to its Docker Hub index digest. Its service is
+non-root, has a read-only root filesystem, drops all Linux capabilities and
+has only container loopback via Docker's `none` network. The SSH listener
+binds to that loopback on port 2222. Host port mappings and Telnet are
+disabled. SFTP, SCP uploads, SSH forwarding and TTY capture are disabled.
+[Cowrie release configuration](https://github.com/cowrie/cowrie/blob/v3.1.12/src/cowrie/data/etc/cowrie.cfg.dist)
+· [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
+
+Cowrie writes JSONL at `/cowrie/cowrie-git/var/log/cowrie/cowrie.json` inside
+the named `cowrie-state` volume, which also contains rotated logs and SSH
+host keys. Treat logs, artifacts and Docker stdout as sensitive.
+Use only dummy values for any manual login testing. Keep raw material in
+the Docker volume, and share only synthetic or sanitized fixtures.
+`docker compose down` retains the named volume. Review the volume's data
+after each test session and remove the volume when those records and keys
+are no longer needed. Removing the volume deletes them.
+
+### Verify local capture and persistence
+
+Run this smoke check shortly after startup, within one log rotation
+interval. It opens a single connection inside the container to check for
+an SSH banner, then selects the matching connection event by its client
+port. It prints only the Cowrie session ID.
+
+```powershell
+$probe = @'
+import socket
+with socket.create_connection(("127.0.0.1", 2222), timeout=5) as connection:
+    with connection.makefile("rb") as stream:
+        if not stream.readline(256).startswith(b"SSH-"):
+            raise SystemExit("Cowrie did not return an SSH banner")
+    print(connection.getsockname()[1])
+'@
+$findEvent = @'
+import json
+import sys
+from pathlib import Path
+with Path("var/log/cowrie/cowrie.json").open(encoding="utf-8") as log:
+    events = [json.loads(line) for line in log if line.endswith("\n")]
+matches = [
+    event["session"] for event in events
+    if event.get("eventid") == "cowrie.session.connect"
+    and event.get("src_port") == int(sys.argv[1])
+    and event.get("protocol") == "ssh"
+]
+if not matches:
+    raise SystemExit("Cowrie JSON log does not contain the probe event")
+print(matches[-1])
+'@
+$clientPort = $probe | docker compose exec -T cowrie python3 -
+if ($LASTEXITCODE -ne 0) { throw "SSH probe failed" }
+$session = $findEvent | docker compose exec -T cowrie python3 - $clientPort
+if ($LASTEXITCODE -ne 0) { throw "Cowrie JSON event missing" }
+docker compose up -d --force-recreate cowrie
+if ($LASTEXITCODE -ne 0) { throw "Cowrie recreation failed" }
+$persisted = $findEvent | docker compose exec -T cowrie python3 - $clientPort
+if ($LASTEXITCODE -ne 0 -or $persisted -ne $session) { throw "Cowrie log persistence failed" }
+"Persisted Cowrie SSH session: $persisted"
+```

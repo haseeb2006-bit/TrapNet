@@ -1,0 +1,3 @@
+{"eventid":"cowrie.session.connect","timestamp":"2026-12-15T10:30:00.000000Z","session":"a1b2c3d4e5f6","src_ip":"192.0.2.10","src_port":51000,"dst_ip":"198.51.100.20","dst_port":2222,"protocol":"ssh","sensor":"cowrie-local-01"}
+{"eventid":"cowrie.login.failed","timestamp":"2026-12-15T10:30:02.000000Z","session":"a1b2c3d4e5f6","src_ip":"192.0.2.10","protocol":"ssh","sensor":"cowrie-local-01","username":"demo-user"}
+{"eventid":"cowrie.session.closed","timestamp":"2026-12-15T10:30:03.000000Z","session":"a1b2c3d4e5f6","src_ip":"192.0.2.10","protocol":"ssh","sensor":"cowrie-local-01","duration":3.0}

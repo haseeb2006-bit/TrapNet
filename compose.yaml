@@ -1,0 +1,28 @@
+name: trapnet
+services:
+  cowrie:
+    image: trapnet-cowrie:3.1.12
+    build:
+      context: ./honeypot
+    pull_policy: build
+    network_mode: none
+    user: "999:999"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    environment:
+      COWRIE_HONEYPOT_SENSOR_NAME: ${TRAPNET_SENSOR_ID:-cowrie-local-01}
+    volumes:
+      - cowrie-state:/cowrie/cowrie-git/var
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  cowrie-state:

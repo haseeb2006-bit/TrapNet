@@ -22,7 +22,7 @@
 
 ### Verification
 
-- Ruff: All checks passed.
+- Ruff: All checks passed at the latest recorded check.
 - Pytest: 38 tests passed at the latest recorded check.
 - Synthetic replay: 6 valid events processed.
 
@@ -43,7 +43,7 @@
 - [x] Replayed sanitized sample events through Haseeb's parser and stored them in a temporary database.
 - [x] Verified startup using the repository's Compose configuration.
 - [x] Verified a live SSH banner, JSON event capture and retention after container recreation.
-- [x] Normalized live connection events and verified both records in SQLite.
+- [x] Normalized live connection events and verified records in SQLite.
 - [ ] Agree with Haseeb on the storage contract before connecting persistent ingestion.
 
 ---
@@ -52,7 +52,7 @@
 
 - [x] Added reusable SQLite event and alert write functions.
 - [x] Added session and source profile updates.
-- [x] Added filtered queries, overview counts and atomic write transactions.
+- [x] Added filtered queries, overview counts and atomic write transactions with checkpoint access.
 - [x] Added a loopback-only, read-only Streamlit dashboard.
 - [x] Added overview, security events, alerts, filters, refresh and status indicators.
 - [x] Verified dashboard rendering with parser events and a synthetic alert.
@@ -65,11 +65,20 @@
 ### Day 3–4 Verification
 
 - Sibi checkout: 23 tests passed.
-- Detection branch archive: 22 tests passed at the time of review.
+- Detection branch archive at commit `7142abf`: 22 tests passed at the time of review.
 - Ruff: Passed on both checkouts.
 - Streamlit dashboard rendering and HTTP health checks: Passed.
 - Cowrie SSH, JSON capture and persistence checks: Passed.
 - Docker networking isolation and container configuration: Verified.
+
+### Additional Infrastructure Verification
+
+- Cowrie 3.1.12 pinned by digest.
+- SQLite schema v1 constraints, indexes and persistence verified.
+- Docker networking set to `none`, with no published ports.
+- Container configured with a read-only root filesystem and persistent named volume.
+- Live Cowrie events successfully parsed and stored in SQLite.
+- Dashboard successfully rendered stored events and a synthetic alert.
 
 ---
 

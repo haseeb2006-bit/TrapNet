@@ -19,10 +19,21 @@ def database_path(path: str | Path | None = None) -> Path:
 
 
 @contextmanager
-def connect_database(path: str | Path | None = None) -> Iterator[sqlite3.Connection]:
+def connect_database(
+    path: str | Path | None = None, *, read_only: bool = False
+) -> Iterator[sqlite3.Connection]:
     """Open an existing database with foreign keys and a five-second busy timeout."""
-    with _connect(database_path(path), mode="rw") as connection:
+    with _connect(database_path(path), mode="ro" if read_only else "rw") as connection:
         yield connection
+
+
+@contextmanager
+def write_transaction(path: str | Path | None = None) -> Iterator[sqlite3.Connection]:
+    """Commit the entire batch on success and roll it back on failure."""
+    with connect_database(path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        yield connection
+        connection.execute("COMMIT")
 
 
 @contextmanager

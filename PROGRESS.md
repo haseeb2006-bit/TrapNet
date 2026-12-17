@@ -1,5 +1,36 @@
 # TrapNet progress
 
+## Sibi · Day 3–4 · cowrie-dashboard
+
+- [x] Added reusable SQLite event and alert writes, session and source
+  profile updates, filtered queries, overview counts and an atomic
+  write transaction with checkpoint access. Existing schema v1 is compatible.
+- [x] Added the loopback-only, read-only Streamlit dashboard with an
+  overview, security events, alerts, filters, refresh and status indicators.
+- [x] Verified dashboard rendering with three events from Haseeb's parser
+  and a separately labelled synthetic alert scored 75 / High.
+- [x] Reran the documented Cowrie SSH smoke check. The test event remained
+  in the named volume after container recreation. Docker confirmed no
+  published ports and networking set to `none`.
+- [ ] Review the storage contract with Haseeb and connect his ingestion
+  worker when it is available. Automatic capture-to-dashboard ingestion
+  and live detection alerts are pending.
+
+| Day 3–4 verification | Result |
+| --- | --- |
+| Sibi checkout, Python 3.12.16, `python -m pytest -q` | 23 passed |
+| Detection branch archive at `7142abf`, `python -m pytest -q` | 22 passed |
+| `python -m ruff check .` | Passed on both checkouts |
+| Streamlit 1.68.0 | AppTest rendered the stored parser events and synthetic alert. An actual server returned successful loopback health and root HTTP responses |
+| Cowrie 3.1.12 | Live SSH, JSON capture and persistence across recreation passed |
+
+GitHub and the local `origin/detection-engine` both reported `7142abf`.
+That commit provides the normalized event model, parser and fixture
+replay. No alert model, rules or ingestion writer were available on the
+branch. The alert write API follows the specification's proposed mapping.
+The writers require sanitized input. The outstanding parser and contract
+review items below still apply to production ingestion.
+
 ## Sibi · Day 1–2 · cowrie-dashboard
 
 - [x] Verified the active branch and reviewed the specification and Git history.

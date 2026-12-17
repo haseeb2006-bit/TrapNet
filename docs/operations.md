@@ -21,6 +21,31 @@ the current PowerShell session. Store the database on a local, unsynced
 filesystem with SQLite locking support. Python reads the shell environment.
 Compose reads its separate `.env` file or the shell for `TRAPNET_SENSOR_ID`.
 
+## Dashboard
+
+From the checkout root, initialize the database and run Streamlit on
+[127.0.0.1:8501](http://127.0.0.1:8501).
+
+```powershell
+.\.venv\Scripts\python.exe -m database.db_manager
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
+```
+
+The dashboard uses read-only SQLite connections. Select **Refresh data**
+to rerun its queries. To preview with a separate synthetic database,
+use a fresh PowerShell session and run these commands. The seeder
+refuses an existing database path.
+
+```powershell
+$env:TRAPNET_DB_PATH = Join-Path $env:TEMP ("trapnet-demo-" + [guid]::NewGuid() + ".sqlite3")
+$env:TRAPNET_DASHBOARD_SYNTHETIC = "1"
+.\.venv\Scripts\python.exe -m data.samples.seed_dashboard $env:TRAPNET_DB_PATH
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
+```
+
+The seeded alert has a fixed fixture score. Live Cowrie capture remains
+in the Docker log volume until the ingestion worker connects to SQLite.
+
 ## Cowrie
 
 On a Windows host using the WSL 2 backend, verify `wsl --version` and

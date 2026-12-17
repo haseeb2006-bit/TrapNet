@@ -68,12 +68,19 @@ def test_password_is_never_stored():
 
 
 def test_event_id_is_deterministic():
-    first = parse_line(line()).event
-    second = parse_line(line()).event
-    different = parse_line(line(session="s2")).event
+    first = parse_line(line(), line_number=1).event
+    second = parse_line(line(), line_number=1).event
+    different_position = parse_line(
+        line(),
+        line_number=2,
+    ).event
+
+    assert first is not None
+    assert second is not None
+    assert different_position is not None
 
     assert first.event_id == second.event_id
-    assert first.event_id != different.event_id
+    assert first.event_id != different_position.event_id
 
 
 def test_timestamp_with_offset_converted_to_utc():
@@ -169,3 +176,43 @@ def test_attacker_command_text_is_just_data():
 
     assert result.status is ParseStatus.OK
     assert result.event.event_data["input"].startswith("rm -rf")
+
+
+def test_event_id_changes_with_file_generation():
+    first = parse_line(
+        line(),
+        line_number=1,
+        stream_id="cowrie-sensor-1",
+        file_generation_id="generation-1",
+    ).event
+
+    second = parse_line(
+        line(),
+        line_number=1,
+        stream_id="cowrie-sensor-1",
+        file_generation_id="generation-2",
+    ).event
+
+    assert first is not None
+    assert second is not None
+    assert first.event_id != second.event_id
+
+
+def test_event_id_changes_with_stream():
+    first = parse_line(
+        line(),
+        line_number=1,
+        stream_id="cowrie-sensor-1",
+        file_generation_id="generation-1",
+    ).event
+
+    second = parse_line(
+        line(),
+        line_number=1,
+        stream_id="cowrie-sensor-2",
+        file_generation_id="generation-1",
+    ).event
+
+    assert first is not None
+    assert second is not None
+    assert first.event_id != second.event_id

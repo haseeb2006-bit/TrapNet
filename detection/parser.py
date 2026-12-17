@@ -33,6 +33,11 @@ _PROMOTED = {
 
 _SECRET_KEYS = {"password"}
 
+# Stable defaults for local fixtures and basic testing.
+# Production ingestion should supply its own persistent identifiers.
+_DEFAULT_STREAM_ID = "cowrie-default-stream"
+_DEFAULT_FILE_GENERATION_ID = "default-generation"
+
 
 class ParseStatus(str, Enum):
     OK = "ok"
@@ -79,6 +84,10 @@ def _optional_str(value: Any) -> str | None:
 def normalize(
     record: dict[str, Any],
     raw_line: str,
+    *,
+    stream_id: str = _DEFAULT_STREAM_ID,
+    file_generation_id: str = _DEFAULT_FILE_GENERATION_ID,
+    record_position: int = 0,
 ) -> NormalizedEvent:
     """Convert a decoded Cowrie record into a NormalizedEvent."""
 
@@ -107,7 +116,9 @@ def normalize(
 
     try:
         return NormalizedEvent(
-            event_id=_sha256(raw_line.strip()),
+            event_id=_sha256(
+                f"{stream_id}:{file_generation_id}:{record_position}"
+            ),
             timestamp=_parse_timestamp(record["timestamp"]),
             event_type=event_type,
             session_id=_optional_str(record.get("session")),
@@ -126,6 +137,8 @@ def parse_line(
     line_number: int = 0,
     *,
     is_last_unterminated: bool = False,
+    stream_id: str = _DEFAULT_STREAM_ID,
+    file_generation_id: str = _DEFAULT_FILE_GENERATION_ID,
 ) -> ParseResult:
     """Parse one JSONL line without exposing parsing exceptions."""
 
@@ -159,7 +172,13 @@ def parse_line(
         )
 
     try:
-        event = normalize(record, line)
+        event = normalize(
+            record,
+            line,
+            stream_id=stream_id,
+            file_generation_id=file_generation_id,
+            record_position=line_number,
+        )
 
     except (TypeError, ValueError, ValidationError) as exc:
         return ParseResult(
@@ -175,7 +194,12 @@ def parse_line(
     )
 
 
-def parse_lines(lines: Iterable[str]) -> Iterator[ParseResult]:
+def parse_lines(
+    lines: Iterable[str],
+    *,
+    stream_id: str = _DEFAULT_STREAM_ID,
+    file_generation_id: str = _DEFAULT_FILE_GENERATION_ID,
+) -> Iterator[ParseResult]:
     """Parse lines one at a time, preserving their line endings."""
 
     for number, line in enumerate(lines, start=1):
@@ -185,10 +209,17 @@ def parse_lines(lines: Iterable[str]) -> Iterator[ParseResult]:
             line,
             number,
             is_last_unterminated=unterminated,
+            stream_id=stream_id,
+            file_generation_id=file_generation_id,
         )
 
 
-def parse_file(path: str | Path) -> Iterator[ParseResult]:
+def parse_file(
+    path: str | Path,
+    *,
+    stream_id: str = _DEFAULT_STREAM_ID,
+    file_generation_id: str = _DEFAULT_FILE_GENERATION_ID,
+) -> Iterator[ParseResult]:
     """Parse a JSONL file, replacing undecodable bytes."""
 
     with open(
@@ -197,4 +228,8 @@ def parse_file(path: str | Path) -> Iterator[ParseResult]:
         errors="replace",
         newline="",
     ) as handle:
-        yield from parse_lines(handle)
+        yield from parse_lines(
+            handle,
+            stream_id=stream_id,
+            file_generation_id=file_generation_id,
+        )

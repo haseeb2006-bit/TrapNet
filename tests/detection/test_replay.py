@@ -66,3 +66,24 @@ def test_replay_handles_bad_utf8(tmp_path):
     stats = replay_file(path)
 
     assert stats.status_counts["malformed"] == 1
+
+
+def test_replay_keeps_identical_records_at_different_positions(tmp_path):
+    path = tmp_path / "identical.jsonl"
+
+    record = (
+        '{"eventid":"cowrie.login.failed",'
+        '"timestamp":"2026-01-01T10:00:00+00:00",'
+        '"username":"root"}'
+    )
+
+    path.write_text(
+        f"{record}\n{record}\n",
+        encoding="utf-8",
+    )
+
+    stats = replay_file(path)
+
+    assert len(stats.events) == 2
+    assert stats.duplicates == 0
+    assert stats.events[0].event_id != stats.events[1].event_id

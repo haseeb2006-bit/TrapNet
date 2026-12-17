@@ -13,7 +13,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from detection.models import NormalizedEvent
-from detection.parser import ParseStatus, parse_file
+from detection.parser import (
+    ParseStatus,
+    parse_file,
+)
+
+_DEFAULT_STREAM_ID = "cowrie-default-stream"
+_DEFAULT_FILE_GENERATION_ID = "default-generation"
 
 
 @dataclass
@@ -27,13 +33,20 @@ class ReplayStats:
 def replay_file(
     path: str | Path,
     seen_ids: set[str] | None = None,
+    *,
+    stream_id: str = _DEFAULT_STREAM_ID,
+    file_generation_id: str = _DEFAULT_FILE_GENERATION_ID,
 ) -> ReplayStats:
     """Replay a file and skip event IDs that have already been seen."""
 
     seen = seen_ids if seen_ids is not None else set()
     stats = ReplayStats()
 
-    for result in parse_file(path):
+    for result in parse_file(
+        path,
+        stream_id=stream_id,
+        file_generation_id=file_generation_id,
+    ):
         stats.status_counts[result.status.value] += 1
 
         if result.status is ParseStatus.OK and result.event is not None:

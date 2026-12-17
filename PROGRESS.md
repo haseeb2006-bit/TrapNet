@@ -1,32 +1,83 @@
+
 # TrapNet — Project Progress
 
-## Day 1 — Detection Engine Foundation
+## Haseeb — Detection Engine
 
-### Completed
+### Day 1–2 — Parser and Replay Foundation
+
 - [x] Created the detection package structure.
 - [x] Created the shared `NormalizedEvent` data model.
 - [x] Implemented the Cowrie JSONL parser.
 - [x] Implemented event normalisation.
 - [x] Added UTC timestamp validation.
 - [x] Added source IP validation.
-- [x] Prevented password fields from being stored in normalised event data.
+- [x] Added recursive credential sanitisation and event-specific allowlists.
 - [x] Added handling for malformed, invalid, blank, and incomplete JSON records.
 - [x] Created synthetic Cowrie JSONL test data.
 - [x] Implemented the replay runner.
 - [x] Added duplicate event detection during replay.
-- [x] Created parser and replay tests.
-- [x] Verified all tests pass: 22 passed.
-- [x] Verified code quality with Ruff: all checks passed.
-
-### Pending
-- [ ] Coordinate and agree on the shared event/database interface with Sibi.
-- [ ] Integrate the detection engine with the Cowrie ingestion and database components.
+- [x] Fixed event ID collisions.
+- [x] Added strict validation for optional fields and non-finite numbers.
+- [x] Added parser and replay tests.
 
 ### Verification
-- `ruff check .` — Passed.
-- `python -m pytest -q` — 22 passed.
-- Synthetic replay — 6 valid events, 1 malformed record, 1 incomplete record.
+
+- Ruff: All checks passed.
+- Pytest: 38 tests passed at the latest recorded check.
+- Synthetic replay: 6 valid events processed.
+
+### Pending
+
+- [ ] Agree on the shared event/database interface with Sibi.
+- [ ] Integrate the detection engine with Cowrie ingestion and database components.
+- [ ] Implement detection rules, attack classification and risk scoring.
+- [ ] Add alert generation and MITRE ATT&CK mapping.
 
 ---
 
-*Update this file as work is completed. Keep the main project plan in TRAPNET.md.*
+## Sibi — Day 1–2 — Cowrie and Database Foundation
+
+- [x] Verified the active branch and reviewed the specification and Git history.
+- [x] Validated the Compose configuration with Cowrie 3.1.12.
+- [x] Initialized SQLite schema v1 and verified constraints, indexes and persistence.
+- [x] Replayed sanitized sample events through Haseeb's parser and stored them in a temporary database.
+- [x] Verified startup using the repository's Compose configuration.
+- [x] Verified a live SSH banner, JSON event capture and retention after container recreation.
+- [x] Normalized live connection events and verified both records in SQLite.
+- [ ] Agree with Haseeb on the storage contract before connecting persistent ingestion.
+
+---
+
+## Sibi — Day 3–4 — Database and Dashboard Foundation
+
+- [x] Added reusable SQLite event and alert write functions.
+- [x] Added session and source profile updates.
+- [x] Added filtered queries, overview counts and atomic write transactions.
+- [x] Added a loopback-only, read-only Streamlit dashboard.
+- [x] Added overview, security events, alerts, filters, refresh and status indicators.
+- [x] Verified dashboard rendering with parser events and a synthetic alert.
+- [x] Reran the Cowrie SSH smoke test.
+- [x] Verified event persistence after container recreation.
+- [ ] Review and agree on the storage contract with Haseeb.
+- [ ] Connect the ingestion worker when available.
+- [ ] Complete automatic capture-to-dashboard ingestion and live detection alerts.
+
+### Day 3–4 Verification
+
+- Sibi checkout: 23 tests passed.
+- Detection branch archive: 22 tests passed at the time of review.
+- Ruff: Passed on both checkouts.
+- Streamlit dashboard rendering and HTTP health checks: Passed.
+- Cowrie SSH, JSON capture and persistence checks: Passed.
+- Docker networking isolation and container configuration: Verified.
+
+---
+
+## Shared Integration Work
+
+- [ ] Finalise the normalized event and database storage contract.
+- [ ] Connect Cowrie log ingestion to the detection parser.
+- [ ] Store normalized events in SQLite.
+- [ ] Connect detection alerts to the dashboard.
+- [ ] Run end-to-end tests using live Cowrie activity.
+- [ ] Complete documentation, screenshots and demonstration.

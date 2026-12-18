@@ -9,11 +9,11 @@ APP = Path(__file__).resolve().parents[2] / "dashboard" / "app.py"
 
 
 def test_dashboard_navigation_filters_and_stored_values(tmp_path, monkeypatch):
-    monkeypatch.setenv("TRAPNET_DB_PATH", str(seed_dashboard(tmp_path / "demo.sqlite3")))
+    monkeypatch.setenv("TRAPNET_DB_PATH", str(seed_dashboard(tmp_path / "demo.sqlite3", expanded=False)))
     monkeypatch.setenv("TRAPNET_DASHBOARD_SYNTHETIC", "1")
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     assert not app.exception
-    assert app.info[0].value == "Synthetic demo data"
+    assert any("DEMO DATA" in item.value for item in app.markdown)
     assert {metric.label: metric.value for metric in app.metric}["Generated alerts"] == "1"
     assert len(app.get("plotly_chart")) == 6
     app.slider[0].set_value((80, 100)).run()
@@ -23,12 +23,12 @@ def test_dashboard_navigation_filters_and_stored_values(tmp_path, monkeypatch):
     app.radio[0].set_value("Security Events").run()
     assert app.dataframe[0].value["Event type"].tolist() == ["cowrie.login.failed"]
     app.text_input[0].set_value("192.0.2.99").run()
-    assert app.info[-1].value == "No records match these filters."
+    assert app.info[-1].value == "No events match these filters."
     app.text_input[0].set_value("").run()
     app.radio[0].set_value("Alerts").run()
     app.selectbox[0].set_value("High").run()
     row = app.dataframe[0].value.iloc[0]
-    assert (row["Severity"], row["Risk score"]) == ("High", 75)
+    assert (row["Severity"][0], row["Risk score"]) == ("High", 75)
     app.selectbox[1].set_value("demo-alert").run()
     assert any("Supporting evidence" == element.value for element in app.subheader)
     assert len(app.dataframe) >= 2
@@ -48,5 +48,5 @@ def test_dashboard_empty_refresh_and_missing_database(tmp_path, monkeypatch):
     initialize_database(path)
     app.button[0].click().run()
     assert not app.exception
-    assert app.success[0].value == "SQLite connected"
+    assert any(item.value == "SQLite connected" for item in app.caption)
     assert app.info[0].value == "The database is connected and has no matching records."

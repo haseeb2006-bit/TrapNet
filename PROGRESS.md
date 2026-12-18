@@ -1,5 +1,65 @@
 # TrapNet progress
 
+## Sibi · Day 5–7 · cowrie-dashboard
+
+- [x] Reviewed remote main at `26befc2` and the detection branch at `764c5d4`.
+- [x] Added Plotly event and login trends, top source IPs, categories,
+  severity and risk distributions, recent alerts and full-data aggregates.
+- [x] Added UTC date/time, IP, session, event type, category, severity and
+  score filters. Dashboard reads one SQLite snapshot per refresh.
+- [x] Added alert drill-down with stored classification, score, evidence,
+  exact event references, missing-reference status and session activity.
+- [x] Reran live Cowrie capture, persistence and isolation checks.
+- [x] Verified actual detection-adapter outputs in SQLite and the dashboard.
+- [ ] Automatic ingestion, atomic checkpoints and cross-batch/restart
+  detection correctness remain blocked on detection branch changes.
+
+### Verification (2026-12-18)
+
+| Check | Actual result |
+| --- | --- |
+| Sibi checkout baseline, pytest / Ruff | 23 passed / passed |
+| Sibi Day 5–7, pytest / Ruff | 24 passed / passed |
+| Isolated detection branch archive, pytest / Ruff | 71 passed / failed with two import-order findings in detection tests |
+| Cowrie / Docker VMM | Started existing service, verified SSH capture and persistence after recreation. Network `none`, no published ports |
+| Live batch path | One controlled SSH connection normalized with Haseeb's parser, stored through his batch adapter, shown in Streamlit AppTest |
+| Synthetic positive / negative | Three failed logins in one batch produced one AUTH-001 Medium alert scored 30 with three event IDs. Two failures produced no alert. Both scenarios used temporary SQLite databases |
+| Dashboard | AppTest displayed live and synthetic events, generated alert and its exact evidence links. Loopback server HTTP health and root checks passed |
+| Replay | Exact event batch replay inserted zero events and alerts. SQLite foreign-key check passed |
+
+### Detection review
+
+Parser fixes cover position-based IDs, allowlisted fields, strict types
+and safe error messages. The initial rules and risk bands work with
+schema v1, and the adapter calls Sibi's connection and write API.
+No separately validated shared alert model or continuous worker exists.
+Main contains the parser fixes; rules, scoring and storage commits are
+on the detection branch.
+
+**Blockers verified with isolated probes**
+
+- The third failed login in a separate batch did not trigger AUTH-001.
+  The adapter has no persisted correlation window or checkpoint writes.
+- Three copies of the same normalized event triggered AUTH-001.
+  Detection runs before event deduplication.
+- Two unrelated sources' detections both received the combined score of
+  40. Per-alert scoring and source/session attribution need coordination.
+- An identical multi-pattern command produced two distinct alert IDs
+  across eight Python hash seeds because unordered pattern matches enter
+  the evidence used to derive the ID.
+
+Additional review concerns include session end times being updated for
+every event, a source profile writer that is not called, stream and
+generation identifiers with ambiguous delimiter-based composition, and
+free-text commands that may contain credentials. Rule classification and
+ATT&CK technique choices need additional test coverage and review.
+
+The live probe and labelled scenarios used explicit batch calls, not
+an automated worker. The shared week-one MVP remains incomplete until
+the blockers are resolved and tested together. Sibi's independent
+dashboard work is complete. The local Python 3.12 environment and
+required Plotly dependency are installed in the ignored `.venv`.
+
 ## Sibi · Day 3–4 · cowrie-dashboard
 
 - [x] Added reusable SQLite event and alert writes, session and source

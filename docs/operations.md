@@ -32,7 +32,28 @@ From the checkout root, initialize the database and run Streamlit on
 ```
 
 The dashboard uses read-only SQLite connections. Select **Refresh data**
-to rerun its queries. To preview with a separate synthetic database,
+to rerun its queries. The sidebar shows the latest stored event and alert
+timestamps in UTC and when the view was refreshed. These timestamps are
+event times; a worker heartbeat has yet to be implemented.
+
+The Overview displays six Plotly charts and the latest ten matching alerts.
+Filters for UTC dates/times, IP and session apply to both event and alert
+records. Event type limits event metrics and charts. Attack category,
+severity and score range limit alert metrics and charts. Distinct source
+and session totals use the union of matching records. Without event- or
+alert-specific filters, session-only records also contribute. Dates cover
+the full selected days unless times are supplied; the upper time bound
+is exclusive. Tables list the newest 100 matching records, while
+aggregations include all matches.
+
+On **Alerts**, select an alert to see its classification, rule, stored
+score, reasons, techniques, supporting evidence, explicitly referenced
+events and the latest 100 associated session events in chronological
+order. Missing references are reported, and evidence is presented as
+plain text. Structured credential keys are masked. Free-text credential
+sanitization remains a detection pipeline requirement.
+
+To preview with a separate synthetic database,
 use a fresh PowerShell session and run these commands. The seeder
 refuses an existing database path.
 
@@ -44,7 +65,10 @@ $env:TRAPNET_DASHBOARD_SYNTHETIC = "1"
 ```
 
 The seeded alert has a fixed fixture score. Live Cowrie capture remains
-in the Docker log volume until the ingestion worker connects to SQLite.
+in the Docker log volume until the persistent ingestion worker connects
+to SQLite. The reviewed batch adapter can store events and generated alerts
+but is not yet an automatic worker. Use the shared database path from
+`TRAPNET_DB_PATH` for both components when the worker is available.
 
 ## Cowrie
 

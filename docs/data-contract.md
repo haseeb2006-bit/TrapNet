@@ -43,7 +43,10 @@ fixed-width UTC strings and strict JSON where the schema expects JSON.
 | `update_session(db, session_id, **fields)` | Creates or updates a session. Accepts sensor ID, source IP, protocol, start time, end time and status. Missing values preserve stored values. Keeps the earliest start and latest end. Returns `None` |
 | `update_source_profile(db, source_ip, **fields)` | Replaces a snapshot with first and last seen, event and session totals, and an activity statistics mapping. Returns `None` |
 | `get_source_profile(db, source_ip)` | Returns a decoded dictionary or `None` |
-| `query_events`, `query_alerts`, `query_sessions` | Return decoded dictionaries newest first, with an inclusive `start`, exclusive `end` and exact `source_ip`. Events also accept `event_type` and alerts accept `severity`. Session date bounds apply to start time. The default limit is 100 and the maximum is 1,000 |
+| `query_events`, `query_alerts`, `query_sessions` | Return decoded dictionaries newest first, with an inclusive `start`, exclusive `end` and exact `source_ip`. Events accept `event_type`; alerts accept `severity`, `attack_type`, `min_score` and `max_score`. Both accept `session_id`. Session date bounds apply to start time. The default limit is 100 and the maximum is 1,000 |
+| `dashboard_analytics(db, **filters)` | Returns full matching event and alert counts and grouped chart data. Date/IP/session filters are shared. Event type applies to events; category, severity and score apply to alerts |
+| `data_freshness(db)` | Returns the latest stored event and alert timestamps |
+| `alert_context(db, alert)` | Returns exact evidence-event matches (accepts `event_ids` and `event_id`), missing IDs, associated session metadata and up to 100 chronological session events |
 | `overview(db)` | Returns event, source, session, failed-login, alert and severity counts from one read |
 | `get_checkpoint(db, stream_id)`, `set_checkpoint(db, stream_id, position)` | Read a position or `None`. Save a nonnegative position for an opaque stream ID, preserving the maximum seen position |
 
@@ -79,3 +82,17 @@ Create a referenced session before inserting its events or alerts.
 - Review the shared model location, alert fields and evidence requirements,
   and the transaction example together. The schema checks JSON shape and
   score ranges. The worker owns event sanitization and evidence validation.
+
+## Day 5–7 adapter review
+
+The detection branch at `764c5d4` contains
+`detection.storage.process_and_store(events, db_path)`. The adapter calls
+the existing initialization, transaction, event, session and alert
+functions and successfully stores normalized events and alerts.
+Keep using the same SQLite schema and path. It currently processes an
+explicit list of events and does not use the checkpoint functions.
+Integrate generation identity, rotation and committed positions in the
+worker, along with history across batches. Deduplicate before evaluating
+rules and make evidence ordering deterministic before deriving IDs.
+Scope risk scores and session attribution to the alert's intended
+source/session or rule, with documented handling for cross-session alerts.

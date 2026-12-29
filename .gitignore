@@ -81,6 +81,7 @@ trapnet-*.csv
 # Synthetic test fixtures must remain tracked
 *.jsonl
 !tests/fixtures/*.jsonl
+!/data/samples/final_demo.jsonl
 
 # Python generated files
 .pytest_cache/

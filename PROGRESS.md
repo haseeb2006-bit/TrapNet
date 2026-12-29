@@ -1,5 +1,23 @@
 # TrapNet progress
 
+## Sibi · Day 13–14 · cowrie-dashboard
+
+- [x] Fetched and reviewed remote main `5d8d7a9` and detection
+  `9eafd19`. No newer evaluation material or detection fixes were available.
+- [x] Clean Python dependency installation, Compose startup, preserved
+  Cowrie signal after recreation and stop/start, and real one-pass ingestion
+  through SQLite to the dashboard verified.
+- [x] The labelled demo generated seven events and two alerts. Fresh
+  process replay added zero. Chrome downloaded four approved evidence rows.
+- [x] Prepared the README, architecture, deployment and recovery guide,
+  four screenshots, demo script, portfolio guide and publication audit.
+- [ ] Resolve reader rotation and supervision, multi-pattern alert IDs,
+  mapping accuracy and labelled detection evaluation. Record and jointly
+  approve the video and final reviewed release.
+
+**Verdict:** Not ready for release due to specified blockers. See the
+[requirements audit and final results](docs/release-readiness.md).
+
 ## Sibi · Day 11–12 · cowrie-dashboard
 
 - [x] Audited the platform and Haseeb's latest detection commit `9eafd19`

@@ -1,4 +1,4 @@
-# Day 1–2 local setup
+# TrapNet deployment and operations
 
 Run the commands from the checkout containing `compose.yaml`.
 
@@ -186,3 +186,60 @@ $persisted = $findEvent | docker compose exec -T cowrie python3 - $clientPort
 if ($LASTEXITCODE -ne 0 -or $persisted -ne $session) { throw "Cowrie log persistence failed" }
 "Persisted Cowrie SSH session: $persisted"
 ```
+
+### Optional live reader verification
+
+Continue in the same PowerShell from the preceding smoke test, with
+`detection/ingest.py` available. Copy only the matching benign probe
+record to a temporary file. Use a new database for the check.
+
+```powershell
+$snapshot = Join-Path $env:TEMP ("trapnet-probe-" + [guid]::NewGuid() + ".jsonl")
+$env:TRAPNET_DB_PATH = Join-Path $env:TEMP ("trapnet-live-" + [guid]::NewGuid() + ".sqlite3")
+$selectProbe = @'
+import json
+import sys
+from pathlib import Path
+with Path("var/log/cowrie/cowrie.json").open(encoding="utf-8") as log:
+    for line in log:
+        if not line.endswith("\n"):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("session") == sys.argv[1] and event.get("eventid") == "cowrie.session.connect":
+            print(line, end="")
+'@
+$probeRecord = $selectProbe | docker compose exec -T cowrie python3 - $persisted
+if ($LASTEXITCODE -ne 0 -or @($probeRecord).Count -ne 1) { throw "Expected one probe record" }
+[IO.File]::WriteAllText($snapshot, "$probeRecord`n", [Text.UTF8Encoding]::new($false))
+.\.venv\Scripts\python.exe -c "import sys; from detection.ingest import ingest_file; print(ingest_file(sys.argv[1], stream_id='local-probe-v1'))" $snapshot
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
+```
+
+Expect one inserted event and zero alerts on the new database. The
+**Security Events** view should show one loopback SSH connection.
+Keep the temporary snapshot local. The [labelled demo](demo.md) exercises
+detection, evidence, and source profiling separately.
+
+## Stop, recover and troubleshoot
+
+- Stop the dashboard with **Ctrl+C** in its terminal. Stop Cowrie with
+  `docker compose stop cowrie` and resume with
+  `docker compose up -d --wait`. The named volume persists. Omit volume
+  deletion flags for routine shutdown.
+- If the Docker client cannot open the Linux engine pipe, open Docker
+  Desktop on the existing backend, wait for the engine and rerun
+  `docker info --format '{{.OSType}}'`. Expect `linux`.
+- If PowerShell cannot find `.venv\Scripts\python.exe`, use the folder
+  that contains `compose.yaml` and `dashboard/app.py`. Recreate the
+  virtual environment with Python 3.12 if the interpreter was moved.
+- If SQLite is unavailable, check `TRAPNET_DB_PATH` in the PowerShell
+  session that launched Streamlit and run `python -m database.db_manager`
+  with the project interpreter. Use a local, writable directory for the writer.
+- If port 8501 is already occupied, stop your existing Streamlit process
+  or launch with `--server.port 8502` and open that loopback URL.
+- If the checkpoint exceeds the log size or a file was replaced, preserve
+  logs and database state and stop one-pass ingestion on that stream.
+  Resume only once the file generation and checkpoint are identified.

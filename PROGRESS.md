@@ -1,5 +1,37 @@
 # TrapNet progress
 
+## Sibi · Day 8–10 · cowrie-dashboard
+
+- [x] Reviewed Haseeb's detection commit `9eafd19`, already included in remote
+  main at `5d8d7a9`. The detection code was tested in an isolated archive.
+- [x] Added session and source investigation, alert navigation, chronological
+  activity, stored source-risk indicators and filtered investigation CSV.
+- [x] Added allowlisted exports with formula neutralization, limited captured
+  command display, Cowrie restart policy and a log availability health check.
+- [x] Verified live Cowrie capture through recreation and ingestion via
+  Haseeb's reader into temporary SQLite. A labelled synthetic scenario
+  crossed a process restart, produced one alert and source profile,
+  and replayed with unchanged counts.
+- [ ] Shared continuous deployment awaits a rotation-aware worker entrypoint
+  and stable alert IDs for multi-pattern matches.
+
+| Check | Observed result |
+| --- | --- |
+| Platform checkout | 27 tests passed and Ruff passed |
+| Archived remote main | 80 tests passed. Ruff reported one import-order issue in `tests/detection/test_rules.py` |
+| Cowrie | Healthy after Compose recreation. Controlled SSH event persisted. Network mode none, no published ports, no privilege escalation, runtime data in volumes |
+| Combined workflow | Four events and one alert in temporary SQLite. One live SSH connection and three synthetic failures across two ingestion processes. Valid foreign keys, stored source score 30, alert → session → source navigation passed |
+| Report smoke check | Streamlit ran on loopback. Chrome downloaded exactly the 24 events matching a demo IP, with no usernames in the report |
+| Rotation and alert ID probes | Same-size log replacement with unchanged stream ID was skipped. The same multi-pattern evidence produced two IDs across eight hash seeds |
+
+The previous one-batch auth rule failure, event replay duplicates, and
+combined risk assignment are addressed in the supported tests by persisted
+correlation, deduplication before detection and per-detection scoring.
+Continuous reading of the Cowrie volume and recovery after rotation still
+need joint work. A project virtual environment backed by user-local
+Python 3.12.16 was repaired after the previous temporary Python runtime
+stopped launching.
+
 ## Sibi · Day 5–7 · cowrie-dashboard
 
 - [x] Reviewed remote main at `26befc2` and the detection branch at `764c5d4`.

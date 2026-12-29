@@ -64,11 +64,41 @@ $env:TRAPNET_DASHBOARD_SYNTHETIC = "1"
 .\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
 ```
 
-The seeded alert has a fixed fixture score. Live Cowrie capture remains
-in the Docker log volume until the persistent ingestion worker connects
-to SQLite. The reviewed batch adapter can store events and generated alerts
-but is not yet an automatic worker. Use the shared database path from
-`TRAPNET_DB_PATH` for both components when the worker is available.
+The synthetic preview uses fixture scores. On **Alerts**, select an alert
+and follow **Investigate session** or **Investigate source**. Session
+search accepts an exact session ID, IP, protocol and UTC start dates.
+The timeline orders events and alerts by stored time. A missing close
+event or explicit closed status leaves end time and duration unknown.
+Source Investigation shows observed activity and any stored detection
+risk and event-type indicators.
+
+Use **Download filtered CSV** on Events or Alerts, or the dedicated
+download for a session, source or selected alert. Reports describe the
+listed records and respect the page's filters and display limits. Session
+activity includes up to 1,000 events and 1,000 alerts. Source lists cap
+each record type at 100 while source counts cover all stored records.
+Evidence reports include referenced event IDs and available event metadata.
+CSV reports omit raw payloads, usernames, commands and free-text
+descriptions. The exporter quotes every field and prefixes formula-like
+input after checking normalized text. Native table export is disabled
+so downloads use the allowlist. [OWASP CSV Injection](https://community.owasp.org/attacks/CSV_Injection)
+
+After syncing the detection code from remote `main`, verify the
+integration on a fresh SQLite database.
+
+```powershell
+$env:TRAPNET_DB_PATH = Join-Path $env:TEMP ("trapnet-ingest-" + [guid]::NewGuid() + ".sqlite3")
+$env:TRAPNET_DASHBOARD_SYNTHETIC = "1"
+.\.venv\Scripts\python.exe -c "from detection.ingest import ingest_file; print(ingest_file('data/samples/sample_events.jsonl', stream_id='sample-v1'))"
+.\.venv\Scripts\python.exe -c "from detection.ingest import ingest_file; print(ingest_file('data/samples/sample_events.jsonl', stream_id='sample-v1'))"
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
+```
+
+The first call stores sample events and saves a byte checkpoint. The
+second reports zero new events and the same checkpoint. Both ingestion
+and Streamlit read the same database path from the environment.
+The ingestion function processes one pass over an append-only file.
+An orchestrated volume reader and rotation handoff remain pending.
 
 ## Cowrie
 
@@ -86,7 +116,7 @@ reports an operating system type of `linux`.
 ```powershell
 docker compose version
 docker compose config --quiet
-docker compose up -d
+docker compose up -d --wait
 docker compose ps
 ```
 
@@ -98,6 +128,9 @@ non-root, has a read-only root filesystem, drops all Linux capabilities and
 has only container loopback via Docker's `none` network. The SSH listener
 binds to that loopback on port 2222. Host port mappings and Telnet are
 disabled. SFTP, SCP uploads, SSH forwarding and TTY capture are disabled.
+Cowrie restarts unless explicitly stopped. The health check reads the
+existing log file to check access without generating artificial SSH events.
+Use the SSH smoke check below to verify capture and persistence.
 [Cowrie release configuration](https://github.com/cowrie/cowrie/blob/v3.1.12/src/cowrie/data/etc/cowrie.cfg.dist)
 · [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
 
@@ -106,9 +139,10 @@ the named `cowrie-state` volume, which also contains rotated logs and SSH
 host keys. Treat logs, artifacts and Docker stdout as sensitive.
 Use only dummy values for any manual login testing. Keep raw material in
 the Docker volume, and share only synthetic or sanitized fixtures.
-`docker compose down` retains the named volume. Review the volume's data
-after each test session and remove the volume when those records and keys
-are no longer needed. Removing the volume deletes them.
+`docker compose down` retains the named volume. Keep it during restarts.
+Limit access to the Docker engine and SQLite directory. Keep both local.
+Streamlit opens SQLite read-only. The writer retains its existing
+parameterized queries, transactions, foreign keys and WAL settings.
 
 ### Verify local capture and persistence
 

@@ -236,3 +236,5 @@ __marimo__/
 /data/checkpoints/
 **/cowrie.json*
 **/tty/
+/data/reports/
+trapnet-*.csv

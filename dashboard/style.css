@@ -1,0 +1,99 @@
+:root { --mono: "IBM Plex Mono", monospace; --muted: #929CA9; --line: #22272F; }
+footer, #MainMenu, [data-testid="stToolbar"],
+[data-testid="stSidebarHeader"] { display: none !important; }
+@media (min-width: 900px) { header[data-testid="stHeader"] { display: none; } }
+@media (max-width: 899px) {
+    [data-testid="stSidebarHeader"] { display: flex !important; }
+    .stApp .stMainBlockContainer { padding-top: 64px; }
+}
+.stSidebar > div:first-child { padding: 0 16px; }
+.stSidebar [role="radiogroup"] label { width: 100%; }
+.stSidebar [role="radiogroup"] label > div:first-of-type { display: flex; }
+.stSidebar [role="radiogroup"] label > div:first-of-type > div:first-child { display: none; }
+.stTextInput .react-aria-TextField > div { height: 34px; min-height: 34px; border: 1px solid #282E37; }
+.stTextInput .react-aria-TextField > div:focus-within { border-color: #94AECA; }
+.stApp .stTextInput input { padding-block: 4px; }
+.stApp h3 { margin-bottom: 6px; }
+.stSidebar .stCaptionContainer p, .stCaptionContainer p { font-weight: 400; }
+.stApp .stMarkdown p, .stApp button, .stApp h1, .stApp h3 { font-family: "IBM Plex Sans", sans-serif; }
+.stApp .stText, .stApp .stText * { font-family: var(--mono); }
+.stApp { font-variant-numeric: tabular-nums; }
+.stMainBlockContainer { padding: 28px 36px 40px; max-width: 1640px; }
+.stVerticalBlock { gap: 12px; }
+.stApp h1 { font-size: 25px; font-weight: 500; letter-spacing: -.5px; padding: 0 0 8px; }
+.stApp h3 { font-size: 15px; font-weight: 500; padding: 4px 0; }
+.stSidebar { background: #101318; border-right: 1px solid var(--line); }
+.stSidebar [data-testid="stSidebarUserContent"] { padding: 32px 0; width: 100%; }
+.stSidebar h1 { font-size: 21px; padding: 0 10px 20px; }
+.stSidebar [role="radiogroup"] { gap: 4px; }
+.stSidebar [role="radiogroup"] label { padding: 8px 12px; border-radius: 4px; color: var(--muted); margin: 0; }
+.stSidebar [role="radiogroup"] label:hover { background: #161a20; }
+.stSidebar [role="radiogroup"] label:has(input:checked) { background: #202631; color: #E6E8EB; }
+
+.stSidebar .stButton { margin: 12px 0 24px; }
+.stSidebar .stText, .stSidebar .stCaptionContainer p { font: 12px var(--mono); }
+.stSidebar .stCaptionContainer p, .stCaptionContainer p { color: var(--muted); }
+.stSidebar .stText { margin-top: -8px; margin-bottom: 8px; }
+.stApp button, .stApp [data-baseweb="input"], .stApp [data-baseweb="select"] > div,
+.stApp [data-baseweb="base-input"] { border-radius: 5px; box-shadow: none; min-height: 32px; }
+.stApp button, .stApp [data-baseweb="input"], .stApp [data-baseweb="select"] > div {
+    background: #11141A; border: 1px solid #282E37; height: 34px; }
+.stApp button p, .stApp input { font-size: 13px; }
+.stApp input, .stText, .stSlider, .stMetric, .stDataFrame { font-family: var(--mono); }
+.stApp input::placeholder { color: var(--muted); }
+.stApp button:hover, .stApp [data-baseweb="input"]:focus-within,
+.stApp [data-baseweb="select"]:focus-within > div { border-color: #94AECA; }
+.stSlider [role="slider"] { background: #94AECA; box-shadow: none; }
+.st-key-signals { padding: 16px 0; border-block: 1px solid var(--line); margin-top: 4px; }
+.st-key-signals .stColumn { border-left: 1px solid var(--line); padding-left: 20px; }
+.st-key-signals .stColumn:first-child { border: 0; padding-left: 0; }
+.st-key-signals .stVerticalBlock { gap: 0; }
+.stMetric [data-testid="stMetricLabel"] p, .demo {
+    color: var(--muted); font: 11px "IBM Plex Sans",sans-serif; text-transform: uppercase; letter-spacing: 1.1px; }
+.stMetric [data-testid="stMetricValue"] { font: 28px var(--mono); line-height: 40px; }
+.st-key-signals .stColumn:first-child [data-testid="stMetricValue"] { font-size: 36px; }
+.st-key-signals .stCaptionContainer p { font-size: 12px; }
+.severity, .demo { display: inline-block; font-size: 11px; padding: 3px 8px; border-radius: 4px; border: 1px solid #303640; }
+.severity { font-family: var(--mono); border-color: color-mix(in srgb, currentColor 34%, transparent); }
+.stMain [data-testid="stVerticalBlockBorderWrapper"] { box-shadow: none; }
+.stMain [data-testid="stVerticalBlock"]:has(> .stElementContainer .stPlotlyChart) {
+    background: #11141A; border: none; padding: 12px 16px; gap: 0; border-radius: 5px; }
+.stAlert [role="alert"] { background: #11141A; color: var(--muted); border: 1px solid var(--line); }
+@media (min-width: 900px) { .stSidebar { width: 228px !important; min-width: 228px !important; } }
+@media (max-width: 899px) { .stMainBlockContainer { padding: 16px; } }
+.stSidebar [role="radiogroup"] > div { width: 100%; }
+.stSidebar [role="radiogroup"] label:focus-within { outline: 1px solid #94AECA; }
+.stApp [data-testid="stCaptionContainer"] { opacity: 1; }
+.stApp [data-testid="stCaptionContainer"] p { font: 12px "IBM Plex Sans", sans-serif; color: #AAB3BF; opacity: 1; }
+.stSidebar [data-testid="stCaptionContainer"] p { font: 12px "IBM Plex Mono", monospace; }
+.stSidebar .stRadio p, .stApp button p { font-family: "IBM Plex Sans", sans-serif; }
+.stApp .stSidebar [data-testid="stText"] { font-size: 12px; }
+:root { --sans: "IBM Plex Sans", sans-serif; }
+.stMainBlockContainer { margin-inline: auto; padding-inline: 24px; width: 100%; }
+.stApp input, .stApp .stText, .stSlider, .stMetric, .stDataFrame,
+.stSidebar .stCaptionContainer p, .severity { font-family: var(--sans); }
+.stApp .stText *, .stApp .stText { font-family: var(--sans); }
+.stSidebar .stText, .stSidebar .stText *, .stDateInput input, .stTimeInput input,
+.st-key-filter_ip input:not(:placeholder-shown), .st-key-filter_session input:not(:placeholder-shown) {
+    font-family: var(--mono);
+}
+.stApp input::placeholder { font-family: var(--sans); }
+.stMetric [data-testid="stMetricValue"] { font: 28px var(--sans); }
+.st-key-signals .stColumn:first-child [data-testid="stMetricValue"] { font-size: 42px; line-height: 46px; }
+.stApp .stPopover button { justify-content: space-between; height: 34px; min-height: 34px; }
+.stApp .stPopover button p { font: 13px var(--sans); text-align: left; }
+.severity { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 11px var(--sans); border-radius: 2px; padding: 2px 7px; }
+.severity i { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.severity-zero { opacity: .42; }
+.stMain [data-testid="stVerticalBlock"]:has(> .stElementContainer .stPlotlyChart),
+.soc-table { background: #11141A; border: 1px solid var(--line); border-radius: 5px; }
+.soc-table { overflow: auto; max-height: 440px; }
+.stApp .soc-table table { border-collapse: collapse; width: 100%; margin: 0; font: 13px var(--sans); }
+.stApp .soc-table th, .stApp .soc-table td { border: 0; border-bottom: 1px solid var(--line); padding: 5px 9px; text-align: left; white-space: nowrap; }
+.stApp .soc-table th { position: sticky; top: 0; color: var(--muted); font: 11px var(--sans); text-transform: uppercase; letter-spacing: 1.1px; background: #11141A; }
+.stApp .soc-table td.numeric { font-family: var(--mono); font-size: 13px; }
+.stApp .soc-table td.align-right { text-align: right; }
+.stApp .soc-table tr:last-child td { border-bottom: 0; }
+.stApp .stSidebar [data-testid="stCaptionContainer"] p { font-family: var(--sans); }
+.stApp .stSidebar [data-testid="stText"], .stApp .stSidebar [data-testid="stText"] * { font-family: var(--mono); }
+.st-key-alert-identifiers [data-testid="stMetricValue"] { font-family: var(--mono); }

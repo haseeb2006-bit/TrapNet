@@ -144,36 +144,45 @@ def _records(cursor: sqlite3.Cursor) -> list[dict]:
     ]
 
 
-def _query(connection, table, time_column, order_key, start, end, filters, limit):
-    if not 1 <= limit <= 1000:
-        raise ValueError("limit must be between 1 and 1000")
+def _where(time_column, start, end, filters, extra=()):
     clauses = []
     values = []
     for column, operator, value in (
         (time_column, ">=", _utc(start) if start is not None else None),
         (time_column, "<", _utc(end) if end is not None else None),
         *((field, "=", value) for field, value in filters.items()),
+        *extra,
     ):
         if value is not None:
             clauses.append(f"{column} {operator} ?")
             values.append(value)
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return (" WHERE " + " AND ".join(clauses) if clauses else ""), values
+
+
+def _query(connection, table, time_column, order_key, start, end, filters, limit, extra=()):
+    if not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
+    where, values = _where(time_column, start, end, filters, extra)
     return _records(connection.execute(
         f"SELECT * FROM {table}{where} ORDER BY {time_column} DESC, {order_key} DESC LIMIT ?",
         (*values, limit),
     ))
 
 
-def query_events(connection, *, start=None, end=None, source_ip=None, event_type=None, limit=100):
+def query_events(connection, *, start=None, end=None, source_ip=None, event_type=None,
+                 session_id=None, limit=100):
     """Return newest events in the requested UTC time and exact field filters."""
     return _query(connection, "events", "timestamp", "event_id", start, end,
-                  {"source_ip": source_ip, "event_type": event_type}, limit)
+                  {"source_ip": source_ip, "event_type": event_type, "session_id": session_id}, limit)
 
 
-def query_alerts(connection, *, start=None, end=None, source_ip=None, severity=None, limit=100):
+def query_alerts(connection, *, start=None, end=None, source_ip=None, severity=None,
+                 attack_type=None, session_id=None, min_score=None, max_score=None, limit=100):
     """Return newest alerts in the requested UTC time and exact field filters."""
     return _query(connection, "alerts", "timestamp", "alert_id", start, end,
-                  {"source_ip": source_ip, "severity": severity}, limit)
+                  {"source_ip": source_ip, "severity": severity, "attack_type": attack_type,
+                   "session_id": session_id}, limit,
+                  (("risk_score", ">=", min_score), ("risk_score", "<=", max_score)))
 
 
 def query_sessions(connection, *, start=None, end=None, source_ip=None, limit=100):
@@ -199,3 +208,86 @@ def overview(connection: sqlite3.Connection) -> dict:
             count(*) FILTER (WHERE severity = 'Critical') AS "Critical"
            FROM alerts"""
     ))[0]
+
+
+def dashboard_analytics(connection, *, start=None, end=None, source_ip=None, session_id=None,
+                        event_type=None, attack_type=None, severity=None, min_score=None, max_score=None):
+    """Aggregate every matching record. Event and alert-specific filters apply to their own records."""
+    common = {"source_ip": source_ip, "session_id": session_id}
+    events, ev_args = _where("timestamp", start, end, {**common, "event_type": event_type})
+    alerts, al_args = _where(
+        "timestamp", start, end, {**common, "attack_type": attack_type, "severity": severity},
+        (("risk_score", ">=", min_score), ("risk_score", "<=", max_score)),
+    )
+
+    def event_rows(columns, tail=""):
+        return _records(connection.execute(f"SELECT {columns} FROM events{events} {tail}", ev_args))
+
+    def alert_rows(columns, tail=""):
+        return _records(connection.execute(f"SELECT {columns} FROM alerts{alerts} {tail}", al_args))
+
+    event_totals = event_rows("count(*) AS events, count(*) FILTER (WHERE event_type = "
+                              "'cowrie.login.failed') AS failed_logins")[0]
+    alert_totals = alert_rows("count(*) AS alerts")[0]
+    # Include session-only records when no event/alert-specific filter is active.
+    session_clause = ""
+    session_args = []
+    if not any((event_type, attack_type, severity)) and min_score in (None, 0) and max_score in (None, 100):
+        session_where, session_args = _where("start_time", start, end, common)
+        session_clause = f"UNION ALL SELECT source_ip, session_id FROM sessions{session_where}"
+    observed = _records(connection.execute(
+        f"""WITH matches AS (
+            SELECT source_ip, session_id FROM events{events}
+            UNION ALL SELECT source_ip, session_id FROM alerts{alerts}
+            {session_clause}
+        ) SELECT count(DISTINCT source_ip) AS sources, count(DISTINCT session_id) AS sessions
+          FROM matches""", (*ev_args, *al_args, *session_args),
+    ))[0]
+    return {
+        **event_totals, **alert_totals, **observed,
+        "activity": event_rows("substr(timestamp, 1, 13) || ':00Z' AS hour, count(*) AS count",
+                               "GROUP BY hour ORDER BY hour"),
+        "logins": event_rows("substr(timestamp, 1, 13) || ':00Z' AS hour, "
+                             "count(*) FILTER (WHERE event_type = 'cowrie.login.failed') AS failed, "
+                             "count(*) FILTER (WHERE event_type = 'cowrie.login.success') AS successful",
+                             "GROUP BY hour HAVING failed + successful > 0 ORDER BY hour"),
+        "sources_rank": event_rows("source_ip, count(*) AS count",
+                                   "GROUP BY source_ip HAVING source_ip IS NOT NULL "
+                                   "ORDER BY count DESC, source_ip LIMIT 10"),
+        "categories": alert_rows("attack_type, count(*) AS count",
+                                 "GROUP BY attack_type ORDER BY count DESC, attack_type"),
+        "severities": alert_rows("severity, count(*) AS count", "GROUP BY severity"),
+        "risk_scores": alert_rows("risk_score, count(*) AS count", "GROUP BY risk_score ORDER BY risk_score"),
+    }
+
+
+def data_freshness(connection):
+    """Return the newest stored event and alert event-times, even when a view is filtered."""
+    return _records(connection.execute(
+        """SELECT (SELECT max(timestamp) FROM events) AS event_time,
+                  (SELECT max(timestamp) FROM alerts) AS alert_time"""
+    ))[0]
+
+
+def alert_context(connection, alert):
+    """Resolve explicitly referenced events and retrieve the most recent associated session activity."""
+    evidence = alert["evidence"]
+    ids = evidence.get("event_ids", [])
+    ids = [value for value in ids if isinstance(value, str)] if isinstance(ids, list) else []
+    if isinstance(evidence.get("event_id"), str):
+        ids.append(evidence["event_id"])
+    ids = list(dict.fromkeys(ids))
+    events = _records(connection.execute(
+        """SELECT * FROM events WHERE event_id IN (SELECT value FROM json_each(?))
+           ORDER BY timestamp, event_id""", (_encode(ids),),
+    ))
+    session = None
+    activity = []
+    if alert["session_id"] is not None:
+        sessions = _records(connection.execute(
+            "SELECT * FROM sessions WHERE session_id = ?", (alert["session_id"],),
+        ))
+        session = sessions[0] if sessions else None
+        activity = list(reversed(query_events(connection, session_id=alert["session_id"])))
+    return {"events": events, "missing_ids": sorted(set(ids) - {row["event_id"] for row in events}),
+            "session": session, "activity": activity}

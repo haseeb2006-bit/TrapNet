@@ -4,6 +4,9 @@ import pytest
 
 from database.db_manager import connect_database, initialize_database, write_transaction
 from database.repository import (
+    alert_context,
+    dashboard_analytics,
+    data_freshness,
     get_checkpoint,
     get_source_profile,
     insert_alert,
@@ -102,3 +105,37 @@ def test_transaction_rolls_back_profile_session_event_and_checkpoint(tmp_path):
             set_checkpoint(writer, "generation", 10)
         assert get_source_profile(reader, "192.0.2.1")["event_count"] == 1
         assert get_checkpoint(reader, "generation") == 20
+
+
+def test_dashboard_aggregates_all_records_and_filters_alert_context(tmp_path):
+    path = initialize_database(tmp_path / "trapnet.sqlite3")
+    with write_transaction(path) as db:
+        update_session(db, "s1", source_ip="192.0.2.1", start_time=EVENT["timestamp"])
+        for index in range(105):
+            insert_event(db, EVENT | {"event_id": f"ev-{index}"})
+        insert_event(db, EVENT | {"event_id": "success", "event_type": "cowrie.login.success",
+                                 "timestamp": "2026-12-15T11:30:00Z"})
+        insert_alert(db, ALERT | {"session_id": "s1", "evidence": {"event_ids": ["ev-0", "missing"]}})
+        insert_alert(db, ALERT | {"alert_id": "another", "severity": "Low", "risk_score": 15,
+                                "attack_type": "Other", "source_ip": "192.0.2.2"})
+    with connect_database(path, read_only=True) as db:
+        all_records = dashboard_analytics(db)
+        assert all_records["events"] == 106
+        assert sum(row["count"] for row in all_records["activity"]) == 106
+        assert all_records["logins"][0]["failed"] == 105
+        assert all_records["logins"][1]["successful"] == 1
+        filters = {"session_id": "s1", "event_type": "cowrie.login.failed",
+                   "attack_type": ALERT["attack_type"], "severity": "High",
+                   "min_score": 70, "max_score": 90, "start": "2026-12-15T10:00:00Z",
+                   "end": "2026-12-15T11:00:00Z"}
+        filtered = dashboard_analytics(db, **filters)
+        assert (filtered["events"], filtered["alerts"], filtered["sessions"]) == (105, 1, 1)
+        assert filtered["risk_scores"] == [{"risk_score": 75, "count": 1}]
+        assert filtered["sources_rank"] == [{"source_ip": "192.0.2.1", "count": 105}]
+        alert = query_alerts(db, session_id="s1", min_score=70, max_score=90)[0]
+        context = alert_context(db, alert)
+        assert [event["event_id"] for event in context["events"]] == ["ev-0"]
+        assert context["missing_ids"] == ["missing"]
+        assert context["session"]["session_id"] == "s1"
+        assert len(context["activity"]) == 100
+        assert data_freshness(db)["event_time"] == "2026-12-15T11:30:00.000000Z"

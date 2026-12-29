@@ -177,18 +177,51 @@ def query_events(connection, *, start=None, end=None, source_ip=None, event_type
 
 
 def query_alerts(connection, *, start=None, end=None, source_ip=None, severity=None,
-                 attack_type=None, session_id=None, min_score=None, max_score=None, limit=100):
+                 attack_type=None, session_id=None, min_score=None, max_score=None, alert_id=None, limit=100):
     """Return newest alerts in the requested UTC time and exact field filters."""
     return _query(connection, "alerts", "timestamp", "alert_id", start, end,
                   {"source_ip": source_ip, "severity": severity, "attack_type": attack_type,
-                   "session_id": session_id}, limit,
+                   "session_id": session_id, "alert_id": alert_id}, limit,
                   (("risk_score", ">=", min_score), ("risk_score", "<=", max_score)))
 
 
-def query_sessions(connection, *, start=None, end=None, source_ip=None, limit=100):
+def query_sessions(connection, *, start=None, end=None, source_ip=None, protocol=None,
+                   session_id=None, limit=100):
     """Return newest sessions using start time for the date bounds."""
     return _query(connection, "sessions", "start_time", "session_id", start, end,
-                  {"source_ip": source_ip}, limit)
+                  {"source_ip": source_ip, "protocol": protocol, "session_id": session_id}, limit)
+
+
+def investigation_sources(connection):
+    """Return observed source addresses, including addresses with only a stored profile."""
+    return [row[0] for row in connection.execute(
+        """SELECT source_ip FROM events WHERE source_ip IS NOT NULL
+           UNION SELECT source_ip FROM sessions WHERE source_ip IS NOT NULL
+           UNION SELECT source_ip FROM alerts WHERE source_ip IS NOT NULL
+           UNION SELECT source_ip FROM source_profiles ORDER BY source_ip"""
+    )]
+
+
+def source_observations(connection, source_ip):
+    """Summarize stored observations without recalculating risk."""
+    counts = _records(connection.execute(
+        """SELECT min(timestamp) AS first_seen, max(timestamp) AS last_seen,
+                  count(*) AS events,
+                  count(*) FILTER (WHERE event_type = 'cowrie.login.success') AS successes,
+                  count(*) FILTER (WHERE event_type = 'cowrie.login.failed') AS failures,
+                  (SELECT count(*) FROM sessions WHERE source_ip = ?) AS sessions
+           FROM events WHERE source_ip = ?""", (source_ip, source_ip),
+    ))[0]
+    hours = _records(connection.execute(
+        """SELECT substr(timestamp, 1, 13) || ':00Z' AS hour, count(*) AS events,
+                  count(*) FILTER (WHERE event_type IN ('cowrie.login.success', 'cowrie.login.failed')) AS logins
+           FROM events WHERE source_ip = ? GROUP BY hour ORDER BY hour""", (source_ip,),
+    ))
+    alerts = _records(connection.execute(
+        """SELECT severity, attack_type, count(*) AS count FROM alerts WHERE source_ip = ?
+           GROUP BY severity, attack_type ORDER BY count DESC, attack_type, severity""", (source_ip,),
+    ))
+    return counts, hours, alerts
 
 
 def overview(connection: sqlite3.Connection) -> dict:

@@ -10,14 +10,25 @@ from pathlib import Path
 import plotly.graph_objects as go
 import streamlit as st
 
+from dashboard.reports import (
+    evidence_ids,
+    investigation_csv,
+    observed_data,
+    safe_text,
+    stored_utc,
+)
 from database.db_manager import connect_database
 from database.repository import (
     SEVERITIES,
     alert_context,
     dashboard_analytics,
     data_freshness,
+    get_source_profile,
+    investigation_sources,
     query_alerts,
     query_events,
+    query_sessions,
+    source_observations,
 )
 
 SEVERITY_HEX = ["#94ADBF", "#CEBA83", "#D79B71", "#D67F86"]
@@ -51,6 +62,169 @@ def display_payload(value):
 
 def payload_text(value):
     return json.dumps(display_payload(value), ensure_ascii=True, indent=2)
+
+
+def download_report(label, filename, *groups):
+    rows = [row | {"record_type": kind} for kind, records in groups for row in records]
+    if rows:
+        st.download_button(label, investigation_csv(rows), filename, "text/csv", on_click="ignore")
+
+
+def open_investigation(page, **selection):
+    st.session_state.dashboard_page = page
+    if page == "Session Investigation":
+        for key in ("session_source_filter", "session_protocol", "session_dates"):
+            st.session_state.pop(key, None)
+    st.session_state.update(selection)
+
+
+def session_and_source_links(record, key):
+    session_id = record.get("session_id")
+    source_ip = record.get("source_ip")
+    if session_id:
+        st.button("Investigate session", key=f"{key}_session", on_click=open_investigation,
+                  args=("Session Investigation",), kwargs={"investigation_session": session_id})
+    if source_ip:
+        st.button("Investigate source", key=f"{key}_source", on_click=open_investigation,
+                  args=("Source Investigation",), kwargs={"investigation_source": source_ip})
+
+
+def alert_link(alerts, key):
+    if not alerts:
+        return
+    by_id = {row["alert_id"]: row for row in alerts}
+    selected = st.selectbox("Related alert", tuple(by_id), index=None, key=f"{key}_alert",
+                            format_func=lambda item: f"{by_id[item]['attack_type']} | {item[:12]}")
+    if selected:
+        st.button("Investigate alert", key=f"{key}_inspect_alert", on_click=open_investigation,
+                  args=("Alerts",), kwargs={"linked_alert": selected, "pending_alert": selected})
+
+
+def session_investigation(connection):
+    left, right, transport = st.columns(3)
+    session_id = left.text_input("Session ID", key="investigation_session").strip() or None
+    source_ip = right.text_input("Source IP", key="session_source_filter").strip() or None
+    protocol = transport.text_input("Protocol", placeholder="ssh", key="session_protocol").strip() or None
+    dates = st.date_input("Session start dates (UTC)", value=(), key="session_dates")
+    start = datetime.combine(dates[0], time.min, UTC) if dates else None
+    end = datetime.combine(dates[1] + timedelta(days=1), time.min, UTC) if len(dates) == 2 else None
+    sessions = query_sessions(connection, session_id=session_id, source_ip=source_ip,
+                              protocol=protocol, start=start, end=end)
+    if not sessions:
+        st.info("No sessions match these filters.")
+        return
+    by_id = {row["session_id"]: row for row in sessions}
+    selected = st.selectbox("Session", tuple(by_id))
+    session = by_id[selected]
+    events = query_events(connection, session_id=selected, limit=1000)
+    alerts = query_alerts(connection, session_id=selected, limit=1000)
+    closed = next((row for row in events if row["event_type"] == "cowrie.session.closed"), None)
+    end_display = (closed["timestamp"] if closed else
+                   session["end_time"] if (session["status"] or "").lower() == "closed" else None)
+    start_display = stored_utc(session["start_time"])
+    end_display = stored_utc(end_display)
+    duration = None
+    if start_display and end_display:
+        elapsed = end_display - start_display
+        if elapsed >= timedelta(0):
+            duration = elapsed
+    st.text(f"Start UTC: {start_display or 'Unknown'}\nEnd UTC: {end_display or 'Not observed'}\n"
+            f"Duration: {duration if duration is not None else 'Unknown'}\n"
+            f"Status: {'Closed' if end_display else session['status'] or 'Incomplete / unknown'}")
+    if not end_display and session["end_time"]:
+        st.caption(f"Latest stored session timestamp · {session['end_time']} UTC")
+    if session["source_ip"]:
+        st.button("Investigate source", on_click=open_investigation, args=("Source Investigation",),
+                  kwargs={"investigation_source": session["source_ip"]}, key="session_investigate_source")
+    st.subheader("Chronological session timeline")
+    st.caption("Up to 1,000 events and 1,000 alerts. Login outcomes come from the stored event type.")
+    timeline = [
+        row | {"kind": "Event", "summary": row["event_type"], "detail": observed_data(row)}
+        for row in events
+    ] + [
+        row | {"kind": "Alert", "summary": row["attack_type"],
+               "detail": f"{row['severity']} · {row['risk_score']} · {row['rule_id']}"}
+        for row in alerts
+    ]
+    ordered = sorted(timeline, key=lambda row: (row["timestamp"], row["kind"],
+                                               row.get("event_id") or row.get("alert_id")))
+    if ordered:
+        st.dataframe([{"Time (UTC)": row["timestamp"], "Kind": row["kind"],
+                       "Activity": safe_text(row["summary"]), "Details": row["detail"]}
+                      for row in ordered], hide_index=True)
+    else:
+        st.info("No activity is stored for this session.")
+    alert_link(alerts, "session")
+    download_report("Download session CSV", "trapnet-session-activity.csv", ("session", [session]),
+                    *((row["kind"].lower(), [row]) for row in ordered))
+
+
+def source_investigation(connection):
+    sources = investigation_sources(connection)
+    if not sources:
+        st.info("No source IP addresses are stored.")
+        return
+    if st.session_state.get("investigation_source") not in sources:
+        st.session_state.investigation_source = sources[0]
+    source = st.selectbox("Source IP", sources, key="investigation_source")
+    st.caption("A source IP is an observed network address. It can be shared by multiple users.")
+    counts, hours, breakdown = source_observations(connection, source)
+    profile = get_source_profile(connection, source)
+    stats = profile["activity_stats"] if profile else {}
+    metrics = st.columns(4)
+    for column, (label, field) in zip(metrics, (
+        ("Events", "events"), ("Sessions", "sessions"), ("Successful logins", "successes"),
+        ("Failed logins", "failures"),
+    )):
+        column.metric(label, counts[field])
+    st.text(f"First seen UTC: {counts['first_seen'] or 'Unknown'}\n"
+            f"Last seen UTC: {counts['last_seen'] or 'Unknown'}")
+    for label, field, color in (("Source activity · hourly UTC", "events", "#8493A3"),
+                                ("Authentication attempts · hourly UTC", "logins", "#D67F86")):
+        chart(label, go.Figure(go.Bar(x=[row["hour"] for row in hours],
+                                     y=[row[field] for row in hours], marker_color=color)), empty=not hours)
+    if breakdown:
+        totals = {level: sum(row["count"] for row in breakdown if row["severity"] == level)
+                  for level in SEVERITIES}
+        st.subheader("Attack categories by severity")
+        st.dataframe(breakdown, hide_index=True)
+        with st.container(horizontal=True):
+            for severity, total in totals.items():
+                severity_badge(severity, total)
+    if profile:
+        st.subheader("Stored detection profile")
+        if isinstance(stats.get("risk_score"), (int, float)):
+            st.metric("Source risk score", stats["risk_score"])
+        if stats.get("severity") in SEVERITY_COLORS:
+            severity_badge(stats["severity"])
+        st.text(f"Profile alert count: {stats.get('alert_count', 'Unknown')}")
+        if isinstance(stats.get("event_types"), dict):
+            st.text(payload_text(stats["event_types"]))
+    else:
+        st.caption("A detection profile has not been stored for this address.")
+    sessions = query_sessions(connection, source_ip=source)
+    events = list(reversed(query_events(connection, source_ip=source)))
+    alerts = query_alerts(connection, source_ip=source)
+    st.caption("Related lists and the CSV include up to 100 recent records of each type.")
+    if sessions:
+        st.subheader("Related sessions")
+        st.dataframe(sessions, hide_index=True)
+        session_id = st.selectbox("Related session", [row["session_id"] for row in sessions], index=None)
+        if session_id:
+            st.button("Investigate session", on_click=open_investigation, args=("Session Investigation",),
+                      kwargs={"investigation_session": session_id})
+    if events:
+        st.subheader("Chronological source activity")
+        render_table(events, EVENT_COLUMNS)
+    if alerts:
+        st.subheader("Related alerts")
+        render_table(alerts, ALERT_COLUMNS)
+        alert_link(alerts, "source")
+    summary = counts | {"source_ip": source, "risk_score": stats.get("risk_score"),
+                        "severity": stats.get("severity")}
+    download_report("Download source CSV", "trapnet-source-investigation.csv",
+                    ("source", [summary]), ("session", sessions),
+                    ("event", events), ("alert", alerts))
 
 
 def clear_filters():
@@ -145,7 +319,8 @@ def chart(title, figure, *, empty=False):
 
 def render_table(rows, columns):
     records = [
-        {label: row[key] if row[key] is not None else "Unknown" for key, label in columns.items()}
+        {label: (safe_text(row[key]) if key == "description" else row[key])
+         if row[key] is not None else "Unknown" for key, label in columns.items()}
         for row in rows
     ]
     headers = "".join(f"<th>{escape(label)}</th>" for label in columns.values())
@@ -161,7 +336,8 @@ def render_table(rows, columns):
                 css_class += " align-right"
             shown = str(value)
             if label == "Time (UTC)":
-                shown = datetime.fromisoformat(shown).strftime("%d %b %H:%M")
+                stamp = stored_utc(value)
+                shown = stamp.strftime("%d %b %H:%M") if stamp else "Unknown"
             cells.append(f'<td class="{css_class}" title="{escape(str(value), quote=True)}">{escape(shown)}</td>')
         body.append("<tr>" + "".join(cells) + "</tr>")
     st.markdown(
@@ -169,10 +345,10 @@ def render_table(rows, columns):
         f'<tbody>{"".join(body)}</tbody></table></div>', unsafe_allow_html=True,
     )
     for record in records:
-        record["Time (UTC)"] = datetime.fromisoformat(record["Time (UTC)"])
+        record["Time (UTC)"] = stored_utc(record["Time (UTC)"])
         if "Severity" in record:
             record["Severity"] = [record["Severity"]]
-    with st.expander("Sort or export table"):
+    with st.expander("Sort table"):
         st.dataframe(records, hide_index=True, width="stretch", row_height=28, column_config={
             "Time (UTC)": st.column_config.DatetimeColumn("When", format="distance", width=125),
             "Severity": st.column_config.MultiselectColumn(
@@ -270,8 +446,15 @@ def render_overview(snapshot, alerts):
 def render_alert_detail(connection, alerts):
     st.subheader("Alert investigation")
     by_id = {alert["alert_id"]: alert for alert in alerts}
+    linked = st.session_state.get("linked_alert")
+    if linked:
+        for row in query_alerts(connection, alert_id=linked):
+            by_id[row["alert_id"]] = row
+            if st.session_state.get("pending_alert") == linked:
+                st.session_state.alert_selection = row["alert_id"]
+                st.session_state.pop("pending_alert", None)
     selected = st.selectbox(
-        "Select an alert", tuple(by_id), index=None,
+        "Select an alert", tuple(by_id), index=None, key="alert_selection",
         format_func=lambda key: f"{by_id[key]['timestamp']} | {by_id[key]['attack_type']} | {key[:12]}",
     )
     if not selected:
@@ -286,19 +469,32 @@ def render_alert_detail(connection, alerts):
         cols[2].metric("Source IP", alert["source_ip"] or "Unknown")
     st.text(f"{alert['timestamp']} | {alert['attack_type']} | {alert['alert_id']}")
     st.subheader("Detection assessment")
-    st.text(alert["description"])
+    st.text(safe_text(alert["description"]))
     st.caption("Classification and scoring describe the detection engine's assessment.")
-    st.text(payload_text(alert["score_reasons"]))
+    st.text(payload_text([
+        safe_text(reason).split("Observed reconnaissance-like command:", 1)[0].strip()
+        + ("Observed reconnaissance-like command · text withheld"
+           if "Observed reconnaissance-like command:" in reason else "")
+        for reason in alert["score_reasons"] if isinstance(reason, str)
+    ]))
     if alert["mitre_techniques"]:
         st.text(payload_text(alert["mitre_techniques"]))
     st.subheader("Supporting evidence")
-    st.text(payload_text(alert["evidence"]))
+    evidence = alert["evidence"]
+    st.text(payload_text({
+        "event_ids": evidence_ids(evidence),
+        **{key: evidence[key] for key in ("failed_attempts", "window_minutes", "event_count")
+           if isinstance(evidence.get(key), (int, float))},
+    }))
+    session_and_source_links(alert, "selected_alert")
+    download_report("Download alert evidence CSV", "trapnet-alert-evidence.csv",
+                    ("alert", [alert]), ("evidence_event", context["events"]))
     st.subheader("Observed events referenced by the alert")
     if context["events"]:
         render_table(context["events"], EVENT_COLUMNS | {"event_id": "Event ID"})
         for event in context["events"]:
             with st.expander(f"Event data · {event['event_id'][:16]}"):
-                st.text(payload_text(event["event_data"]))
+                st.text(observed_data(event) or "No additional displayable details.")
     else:
         st.info("No explicit event references could be resolved.")
     if context["missing_ids"]:
@@ -309,7 +505,7 @@ def render_alert_detail(connection, alerts):
         st.caption("Latest 100 observed session events, in chronological order. "
                    "This context can extend beyond the selected filters.")
         if context["activity"]:
-            activity = [row | {"observed_data": payload_text(row["event_data"])}
+            activity = [row | {"observed_data": observed_data(row)}
                         for row in context["activity"]]
             render_table(activity, EVENT_COLUMNS | {"observed_data": "Observed data"})
     else:
@@ -321,8 +517,9 @@ def main():
     css = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
     st.sidebar.title("TrapNet")
-    section = st.sidebar.radio("Navigation", ("Overview", "Security Events", "Alerts"),
-                               label_visibility="collapsed")
+    section = st.sidebar.radio("Navigation", ("Overview", "Security Events", "Alerts",
+                                               "Session Investigation", "Source Investigation"),
+                               label_visibility="collapsed", key="dashboard_page")
     st.sidebar.button("Refresh data", width="stretch")
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.title(section, width="content")
@@ -338,6 +535,12 @@ def main():
             st.sidebar.text(freshness["event_time"][:19].replace("T", " ") if freshness["event_time"] else "No events")
             st.sidebar.caption("Latest alert · UTC")
             st.sidebar.text(freshness["alert_time"][:19].replace("T", " ") if freshness["alert_time"] else "No alerts")
+            if section == "Session Investigation":
+                session_investigation(connection)
+                return
+            if section == "Source Investigation":
+                source_investigation(connection)
+                return
             filters = read_filters()
             if filters is None:
                 return
@@ -353,12 +556,16 @@ def main():
                         query_events(connection, **common, event_type=filters["event_type"]))
                 if rows:
                     st.caption(f"Showing {len(rows):,} records · Latest 100 maximum")
-                    render_table(rows, ALERT_COLUMNS if alerts else EVENT_COLUMNS)
                     if alerts:
-                        render_alert_detail(connection, rows)
+                        rows = [row | {"description": safe_text(row["description"])} for row in rows]
+                    render_table(rows, ALERT_COLUMNS if alerts else EVENT_COLUMNS)
+                    kind = "alert" if alerts else "event"
+                    download_report("Download filtered CSV", f"trapnet-{kind}s.csv", (kind, rows))
                 else:
                     st.info("No alerts match these filters." if alerts else "No events match these filters.")
                     st.button("Clear filters", on_click=clear_filters)
+                if alerts and (rows or st.session_state.get("linked_alert")):
+                    render_alert_detail(connection, rows)
     except sqlite3.Error:
         st.sidebar.error("SQLite unavailable")
         st.error("Cannot read the TrapNet database. Check TRAPNET_DB_PATH and initialize SQLite.")

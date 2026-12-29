@@ -96,3 +96,27 @@ worker, along with history across batches. Deduplicate before evaluating
 rules and make evidence ordering deterministic before deriving IDs.
 Scope risk scores and session attribution to the alert's intended
 source/session or rule, with documented handling for cross-session alerts.
+
+## Day 8–10 integration check
+
+Remote main at `5d8d7a9` includes `9eafd19`. Its
+`detection.ingest.ingest_file` reads complete JSONL records incrementally
+and stores its byte checkpoint in the same transaction as events, alerts
+and profiles. Use one stream ID per file generation. The checkpoint key is
+the stream ID, so changing only the generation argument will not reset the
+cursor. A same-size replacement tested with an unchanged stream ID
+silently skipped the new file. The reader still needs rotation coordination
+and a continuous entrypoint before Compose can supervise it.
+
+The source view reads `source_profiles.activity_stats` for the persisted
+score, severity, alert count and event types. Hourly counts come from
+observed events. No other engine profile fields are required. Cowrie
+stores logs in its named volume. An eventual worker should mount that
+volume read-only and use the same `TRAPNET_DB_PATH` as Streamlit.
+
+Repeated worker invocations on the same append-only generation preserved
+event, alert and profile counts in the tested scenario. A remaining
+determinism problem affects alerts with multiple matched command patterns.
+The same pattern evidence produced two alert IDs over eight Python
+hash seeds. Canonicalize each semantically unordered evidence list before
+hashing, and add a regression test that exercises the real rule output.

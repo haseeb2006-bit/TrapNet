@@ -1,4 +1,6 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
@@ -26,6 +28,22 @@ EVENT = {
     "event_type": "cowrie.login.failed", "source_ip": "192.0.2.1",
     "session_id": "s1", "event_data": {"username": "demo"},
 }
+
+
+def test_concurrent_writers_insert_a_shared_event_once(tmp_path):
+    path = initialize_database(tmp_path / "concurrent.sqlite3")
+    ready = Barrier(2, timeout=5)
+
+    def replay():
+        ready.wait()
+        with write_transaction(path) as db:
+            return insert_event(db, EVENT | {"session_id": None})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(replay) for _ in range(2)]
+        assert sorted(result.result() for result in results) == [False, True]
+    with connect_database(path, read_only=True) as db:
+        assert overview(db)["events"] == 1
 ALERT = {
     "alert_id": "alert-1", "timestamp": EVENT["timestamp"], "rule_id": "DEMO",
     "attack_type": "Synthetic test", "risk_score": 75, "severity": "High",

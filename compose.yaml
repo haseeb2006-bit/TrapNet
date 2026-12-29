@@ -5,6 +5,7 @@ services:
     build:
       context: ./honeypot
     pull_policy: build
+    restart: unless-stopped
     network_mode: none
     user: "999:999"
     cap_drop:
@@ -18,6 +19,12 @@ services:
       COWRIE_HONEYPOT_SENSOR_NAME: ${TRAPNET_SENSOR_ID:-cowrie-local-01}
     volumes:
       - cowrie-state:/cowrie/cowrie-git/var
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from pathlib import Path; Path('var/log/cowrie/cowrie.json').open('rb').close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     logging:
       driver: local
       options:

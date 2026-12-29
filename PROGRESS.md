@@ -1,5 +1,24 @@
 # TrapNet progress
 
+## Sibi · Day 11–12 · cowrie-dashboard
+
+- [x] Audited the platform and Haseeb's latest detection commit `9eafd19`
+  on remote main `5d8d7a9`. Detection rules and thresholds were left to Haseeb.
+- [x] Fixed malformed legacy timestamps breaking dashboard rendering and
+  header-style Bearer/Basic credentials surviving display redaction.
+- [x] Tested concurrent SQLite duplicate writes, real transaction rollback
+  and retry, live Cowrie persistence, cross-process append replay, all five
+  dashboard pages and a Chrome CSV download with 24 matching rows.
+- [x] Verified 70 platform tests, 80 archived main tests and 87 combined
+  tests passed. All three suites had zero failed or skipped tests.
+  Platform Ruff passed. Archived Ruff found one detection-test import issue.
+- [ ] Resolve the shared rotation data-loss risk, continuous worker startup,
+  multi-pattern alert-ID drift and overbroad ATT&CK mapping. Review the
+  labelled evaluation once Haseeb publishes it.
+
+The [Day 11–12 verification and security review](docs/day-11-12-verification.md)
+records the live and synthetic scenarios, commands, priorities and release gate.
+
 ## Sibi · Day 8–10 · cowrie-dashboard
 
 - [x] Reviewed Haseeb's detection commit `9eafd19`, already included in remote

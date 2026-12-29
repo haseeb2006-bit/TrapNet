@@ -10,7 +10,13 @@ from pathlib import Path
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard.reports import evidence_ids, investigation_csv, observed_data, safe_text
+from dashboard.reports import (
+    evidence_ids,
+    investigation_csv,
+    observed_data,
+    safe_text,
+    stored_utc,
+)
 from database.db_manager import connect_database
 from database.repository import (
     SEVERITIES,
@@ -115,10 +121,11 @@ def session_investigation(connection):
     closed = next((row for row in events if row["event_type"] == "cowrie.session.closed"), None)
     end_display = (closed["timestamp"] if closed else
                    session["end_time"] if (session["status"] or "").lower() == "closed" else None)
-    start_display = session["start_time"]
+    start_display = stored_utc(session["start_time"])
+    end_display = stored_utc(end_display)
     duration = None
     if start_display and end_display:
-        elapsed = datetime.fromisoformat(end_display) - datetime.fromisoformat(start_display)
+        elapsed = end_display - start_display
         if elapsed >= timedelta(0):
             duration = elapsed
     st.text(f"Start UTC: {start_display or 'Unknown'}\nEnd UTC: {end_display or 'Not observed'}\n"
@@ -329,7 +336,8 @@ def render_table(rows, columns):
                 css_class += " align-right"
             shown = str(value)
             if label == "Time (UTC)":
-                shown = datetime.fromisoformat(shown).strftime("%d %b %H:%M")
+                stamp = stored_utc(value)
+                shown = stamp.strftime("%d %b %H:%M") if stamp else "Unknown"
             cells.append(f'<td class="{css_class}" title="{escape(str(value), quote=True)}">{escape(shown)}</td>')
         body.append("<tr>" + "".join(cells) + "</tr>")
     st.markdown(
@@ -337,7 +345,7 @@ def render_table(rows, columns):
         f'<tbody>{"".join(body)}</tbody></table></div>', unsafe_allow_html=True,
     )
     for record in records:
-        record["Time (UTC)"] = datetime.fromisoformat(record["Time (UTC)"])
+        record["Time (UTC)"] = stored_utc(record["Time (UTC)"])
         if "Severity" in record:
             record["Severity"] = [record["Severity"]]
     with st.expander("Sort table"):

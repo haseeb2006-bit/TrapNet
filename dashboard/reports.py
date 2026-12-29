@@ -4,6 +4,7 @@ import csv
 import io
 import re
 import unicodedata
+from datetime import UTC, datetime
 
 REPORT_FIELDS = (
     "record_type", "timestamp", "event_id", "alert_id", "session_id", "source_ip", "protocol",
@@ -13,7 +14,7 @@ REPORT_FIELDS = (
 )
 SECRET_VALUE = re.compile(
     r"""(?ix)(\b(?:password|passwd|passphrase|token|secret|api[_-]?key|authorization)
-             \s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+)"""
+             \s*[:=]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|\S+)"""
 )
 SAFE_COMMAND = re.compile(
     r"(?:pwd|id|whoami|hostname|uname(?: -[asrm]+)?|ls(?: -[alh]+)?|date|uptime|exit)"
@@ -23,6 +24,15 @@ SAFE_COMMAND = re.compile(
 def safe_text(value):
     text = SECRET_VALUE.sub(r"\1[redacted]", str(value))
     return "".join(char if char.isprintable() else " " for char in text)
+
+
+def stored_utc(value):
+    """Parse a stored timestamp without assuming legacy rows are valid."""
+    try:
+        stamp = datetime.fromisoformat(value)
+        return stamp.astimezone(UTC) if stamp.utcoffset() is not None else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def observed_data(event):

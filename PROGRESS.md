@@ -7,33 +7,50 @@
 
 - [x] Created the detection package structure.
 - [x] Created the shared `NormalizedEvent` data model.
-- [x] Implemented the Cowrie JSONL parser.
-- [x] Implemented event normalisation.
-- [x] Added UTC timestamp validation.
-- [x] Added source IP validation.
-- [x] Added recursive credential sanitisation and event-specific allowlists.
+- [x] Implemented the Cowrie JSONL parser and event normalisation.
+- [x] Added UTC timestamp and source IP validation.
+- [x] Added credential sanitisation and event-specific allowlists.
 - [x] Added handling for malformed, invalid, blank, and incomplete JSON records.
 - [x] Created synthetic Cowrie JSONL test data.
-- [x] Implemented the replay runner.
-- [x] Added duplicate event detection during replay.
+- [x] Implemented the replay runner and duplicate event detection.
 - [x] Fixed event ID collisions.
 - [x] Added strict validation for optional fields and non-finite numbers.
 - [x] Added parser and replay tests.
 
+### Day 3–4 — Detection and Storage
+
+- [x] Implemented authentication failure detection.
+- [x] Implemented reconnaissance detection.
+- [x] Implemented suspicious command detection.
+- [x] Implemented repeated activity detection.
+- [x] Added configurable detection thresholds and time windows.
+- [x] Implemented explainable risk scoring from 0–100.
+- [x] Added severity classification: Low, Medium, High and Critical.
+- [x] Added initial MITRE ATT&CK technique mapping.
+- [x] Created the detection engine to connect rules and scoring.
+- [x] Integrated normalized events with Sibi's SQLite database functions.
+- [x] Implemented alert generation and SQLite persistence.
+- [x] Added stable alert IDs and duplicate prevention during replay.
+- [x] Added detection engine, rules and storage tests.
+
 ### Verification
 
-- Ruff: All checks passed at the latest recorded check.
-- Pytest: 38 tests passed at the latest recorded check.
-- Synthetic replay: 6 valid events processed.
+- Pytest: 70 passed, 1 skipped, 0 failed.
+- Synthetic fixture: 6 valid events parsed.
+- Detection test: reconnaissance rule successfully triggered.
+- SQLite integration: 6 events and 1 alert inserted.
+- Replay test: second run inserted 0 duplicate events and 0 duplicate alerts.
+- Docker CLI test remains skipped because Docker CLI is unavailable in the current test environment.
 
-### Pending
+### Remaining Work
 
-- [ ] Agree on the shared event/database interface with Sibi.
-- [ ] Integrate the detection engine with Cowrie ingestion and database components.
-- [ ] Implement detection rules, attack classification and risk scoring.
-- [ ] Add alert generation and MITRE ATT&CK mapping.
-
----
+- [ ] Finalise and formally agree on the shared event/database contract with Sibi.
+- [ ] Connect persistent Cowrie log ingestion to the detection engine.
+- [ ] Implement persistent source IP profiling and cross-batch correlation.
+- [ ] Review and refine MITRE ATT&CK mappings.
+- [ ] Connect generated detection alerts to Sibi's dashboard.
+- [ ] Test detection using live Cowrie activity.
+- [ ] Complete end-to-end integration and documentation.
 
 ## Sibi — Day 1–2 — Cowrie and Database Foundation
 
